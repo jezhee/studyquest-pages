@@ -1,6 +1,6 @@
 // Cache only this app's known resources. Never cache login pages, user files or API calls.
 const prefix='studyquest@'+self.registration.scope+':'
-const version=prefix+'1.1.1'
+const version=prefix+'1.1.2'
 const paths=['index.html','app.js','storage.js','planner.js','catalog.js','style.css','app.webmanifest','Shard.wav','art/Reader.webp',...[180,192,512].map(n=>'art/'+n+'.png'),...Array.from({length:10},(_,n)=>'art/Atlas'+n+'.webp'),...[0, 3, 4, 5, 6, 7, 8, 10, 11, 13, 14, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 32, 33, 37, 38, 39].map(n=>'art/card'+n+'.webp'),...Array.from({length:40},(_,n)=>'motion/'+n+'.mp4')]
 const root=self.registration.scope,urls=paths.map(path=>new URL(path,root).href)
 async function populate(){

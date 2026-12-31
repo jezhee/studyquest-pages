@@ -142,7 +142,7 @@ footer button{min-width:100px}
 .inside{padding:0 24px 22px}
 .inside>:first-child{margin-top:0}
 .field{display:block}
-input:not([type=checkbox],[type=radio]),select,textarea{display:block;width:100%;max-width:100%;min-width:0;padding:12px 14px;border-radius:14px;border:1px solid #d3e4dc;margin-top:8px;background:#f6faf7;font-weight:450;font-size:17px;line-height:1.5}
+input:not([hidden],[type=checkbox],[type=radio]),select,textarea{display:block;width:100%;max-width:100%;min-width:0;padding:12px 14px;border-radius:14px;border:1px solid #d3e4dc;margin-top:8px;background:#f6faf7;font-weight:450;font-size:17px;line-height:1.5}
 select{appearance:none;padding-right:38px;background:linear-gradient(45deg,transparent 50%,#427566 50%) right 21px center/6px 6px no-repeat,linear-gradient(135deg,#427566 50%,transparent 50%) right 15px center/6px 6px no-repeat,#f4f9f6}
 textarea{resize:vertical}
 .times label{flex:1;min-width:0}
