@@ -1,6 +1,6 @@
 import {loadFamily,saveFamily,watch,standalone,installation,legacyKey} from './storage.js'
 import {icons,items} from './catalog.js'
-import {subjects,subjectOf,suggestSubject,subjectMinutes,initialMinutes,ranks,families,kinds,limits,odds,costs,localDay,pad,add,diff,weekday,firstOf,uid,norm,template,blank,copyTo,left,backlog,roll,priority,sum,agenda,board,reorder,assert,toggle,sessions,actual,minutes,schedule,attend,marks,byId,prepare,exchange,validate} from './planner.js'
+import {subjects,subjectOf,suggestSubject,subjectMinutes,studyStats,statsRange,initialMinutes,ranks,families,kinds,limits,odds,costs,localDay,pad,add,diff,weekday,firstOf,uid,norm,template,blank,copyTo,left,backlog,roll,priority,sum,agenda,board,reorder,assert,toggle,sessions,actual,minutes,schedule,attend,marks,byId,prepare,exchange,validate} from './planner.js'
 const $=s=>document.querySelector(s), app=$('#app'),modal=$('#modal'),file=$('#import')
 const reduce=matchMedia('(prefers-reduced-motion: reduce)')
 const I=(name,size=21)=>`<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]||''}</svg>`
@@ -71,7 +71,7 @@ async function commit(data,reset=false){
  const b=prepare(data),raw=JSON.stringify(data)
  if(raw!==snapshot)await saveFamily(snapshot,raw,sound)
  p=data;book=b;snapshot=raw;broken=false
- if(reset){tab='today';sub='plan';previous=false;syncKey()}
+ if(reset){statDate=null;statPeriod='week';statSource='all';tab='today';sub='plan';previous=false;syncKey()}
 }
 async function mutate(fn){
  const data=structuredClone(p)
@@ -139,9 +139,67 @@ async function guard(fn){
 }
 function status(){return `<span class="offline">${escape(cacheText)}</span>`}
 const gem=r=>`<i class="gem r${r}"></i>`
+const statsIcon='<svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M5 19v-6m7 6V5m7 14V9"/></svg>'
+const statUnits={day:'日',week:'周',month:'月'},statSources={all:'合计',work:'作业',club:'兴趣班'}
+const statNow={day:'今天',week:'本周',month:'本月'}
+let statPeriod='week',statSource='all',statDate=null
+const subjectName=id=>subjects[id]||'未分类'
+function statPicker(cmd,options,chosen,label){
+ return `<div class="segments" role="group" aria-label="${label}">${Object.entries(options).map(([id,text])=>`<button type="button" data-do="${cmd}:${id}" class="${id===chosen?'active':''}" aria-pressed="${id===chosen}">${text}</button>`).join('')}</div>`
+}
+function statDateLabel({start,end}){
+ const year=start.slice(0,4)+'年'
+ if(statPeriod==='month')return year+Number(start.slice(5,7))+'月'
+ if(statPeriod==='day')return year+short(start)+' · 周'+daytext(start)
+ return year+short(start)+' – '+(start.slice(0,4)===end.slice(0,4)?'':end.slice(0,4)+'年')+short(end)
+}
+function statBreakdown({rows,total}){
+ let offset=0
+ const circumference=2*Math.PI*46
+ const arcs=rows.map(({id,share})=>{
+  const length=share*circumference, gap=rows.length===1?0:Math.min(1.3,length*.14)
+  const arc=`<circle class="subject-${id}" r="46" cx="56" cy="56" stroke-dasharray="${length-gap} ${circumference}" stroke-dashoffset="${-offset-gap/2}"/>`
+  offset+=length
+  return arc
+ }).join('')
+ const legend=rows.map(({id,minutes,share})=>{
+  const pct=share<.0005?'&lt;0.1':String(Math.round(share*1000)/10)
+  return `<div class="stat-row subject-${id}"><i></i>${badge(id)}<b>${subjectName(id)}</b><span>${minutes} 分钟</span><strong>${pct}%</strong></div>`
+ }).join('')
+ return `<div class="stat-breakdown"><div class="stat-ring">
+  <svg viewBox="0 0 112 112" aria-hidden="true" fill="none" stroke-width="15" stroke="#e7eeea">${arcs||'<circle cx="56" cy="56" r="46"/>'}</svg>
+  <div><small>总时长</small><strong>${total}</strong>分钟</div></div>
+  <div class="stat-legend">${legend||'<p class="muted">这段时间还没有记录用时。</p>'}</div></div>`
+}
+function statTrend({days,rows}){
+ const monthly=statPeriod==='month',max=Math.max(...days.map(d=>d.total))
+ const scale=Math.ceil(max/30)*30
+ const bars=days.map(({date,total,totals},i)=>{
+  const label=monthly?i+1:'周'+daytext(date)
+  const stack=rows.filter(r=>totals[r.id]).map(r=>`<i class="subject-${r.id}" style="height:${100*totals[r.id]/scale}%"></i>`).join('')
+  const caption=!monthly&&total?`<b>${total}</b>`:''
+  return btn('statDay:'+date,`<span>${caption}${stack}</span><small>${label}</small>`,date===today?'is-today':'',short(date)+'，'+total+' 分钟',date>today)
+ }).join('')
+ return `<section class="stat-panel"><h2>每日用时（分钟）<small>点柱形看当天明细</small></h2>
+ <div class="stat-chart"><div class="stat-axis"><small>${scale}</small><small>${scale/2}</small><small>0</small></div>
+ <div class="stat-scroll"><div class="stat-bars ${monthly?'monthly':''}">${bars}</div></div></div></section>`
+}
+function statDetails({entries}){
+ return `<section class="stat-panel"><h2>用时明细</h2>${entries.map(({id,kind,name,minutes})=>`<div class="stat-entry">${badge(id)}<b>${escape(name)}</b><small>${statSources[kind]}</small><strong>${minutes} 分钟</strong></div>`).join('')}</section>`
+}
+function statistics(){
+ const info=studyStats(p,statDate||today,statPeriod,statSource),now=info.end>=today
+ const when=statPeriod==='day'?'天':statUnits[statPeriod]
+ return `<div class="stats">
+ <div class="stat-head"><h1>学习统计</h1>${statPicker('statPeriod',statUnits,statPeriod,'统计周期')}
+ <div class="stat-date">${btn('statStep:prev',I('chevron-left'),'white','上一'+when)}<b aria-live="polite">${statDateLabel(info)}</b>${btn('statStep:next',I('chevron-right'),'white','下一'+when,now)}${btn('statNow',statNow[statPeriod],'soft','回到'+statNow[statPeriod],now)}</div></div>
+ <section class="stat-panel"><div class="stat-heading"><h2>科目占比</h2>${statPicker('statSource',statSources,statSource,'统计范围')}</div>${statBreakdown(info)}</section>
+ ${info.total?(statPeriod==='day'?statDetails(info):statTrend(info)):''}
+ <p class="muted">作业统计所有已完成的任务，优先使用实际用时，未填写时按预计时长计算。兴趣班只统计已上过的课。</p></div>`
+}
 function nav(){
  return `<nav>${btn('settings','<img src="art/180.png" alt=""><b>林克伴读</b>','brand','林克伴读与设置')}
- <div class="segments">${btn('today',I('sun')+'今日任务',tab==='today'?'active':'')+btn('week',I('calendar-days')+'周计划',tab==='week'?'active':'')}</div>
+ <div class="segments">${btn('today',I('sun')+'今日任务',tab==='today'?'active':'')+btn('week',I('calendar-days')+'周计划',tab==='week'?'active':'')+btn('stats',statsIcon+'统计',tab==='stats'?'active':'')}</div>
  <div class="right">${btn('album',gem(3)+'收藏册','gold','收藏册')+btn('new',I('plus',25),'primary add',tab==='week'&&sub==='club'?'添加兴趣班':'添加任务')}</div></nav>`
 }
 const reader=`<span class="cloud"></span><span class="cloud second"></span><img src="art/Reader.webp" alt="正在读书的林克" class="reader">`
@@ -163,7 +221,7 @@ function render(){
   ${old?btn('export','导出原网页记录','primary wide'):''}</div></div></div>`
   snapshot=old;return
  }
- app.innerHTML=p?nav()+(tab==='today'?home():week())+`<div class="bottom">${btn('settings',I('settings',18)+' 设置与备份','plain')+status()}</div>`:welcome()
+ app.innerHTML=p?nav()+(tab==='today'?home():tab==='stats'?statistics():week())+`<div class="bottom">${btn('settings',I('settings',18)+' 设置与备份','plain')+status()}</div>`:welcome()
 }
 function home(){
  const d=index(),ls=list(),a=agenda(ls,d),cs=sessions(p,k,d),pending=cs.filter(c=>!c.attended.includes(k))
@@ -175,15 +233,15 @@ function home(){
  <div class="stars">今日 ${a.stars}/${a.targets} <div style="--num:${Math.min(8,a.targets)||1}">${loop(Math.min(a.targets,24),i=>`<span class="${i<a.stars?'lit':''}">${I('star',19)}</span>`)}</div>${a.extra?'额外 +'+a.extra:''}</div>
  <p>本周已完成 ${a.completed} / ${a.total} 次 ${cs.length?'　·　已上 '+(cs.length-pending.length)+' 节课':''}</p></div>${reader}</div>
  ${btn('week','<b>'+I('sparkles')+'林克说</b><span>'+tip+'</span>'+I('chevron-right',18),'tip')}
- ${cs.length?`<section><h2>今天的兴趣班<small>已上 ${cs.length-pending.length}/${cs.length} 节　·　共 ${sum(cs,c=>c.end-c.start)} 分钟</small></h2>${cs.map(course).join('')}</section>`:''}
- ${!ls.length?empty():''}${group('今日目标',a.due)}${group('今天已完成',a.checked)}${group('自由安排',a.flex)}`
+ ${cs.length?`<section><h2>今日兴趣班<small>已上 ${cs.length-pending.length}/${cs.length} 节　·　共 ${sum(cs,c=>c.end-c.start)} 分钟</small></h2>${cs.map(course).join('')}</section>`:''}
+ ${!ls.length?empty():''}${group('今日目标',a.due)}${group('今日已完成',a.checked)}${group('自由安排',a.flex)}`
 }
 function card(l,d){
  const state=priority(l,d),done=state===4,log=summary(l.logs?.[d])
  const hint=done?'今日已打卡':state===0?'从今天起每天都要做':state===1?'剩余天数不足，请调整目标':backlog(l,d)?'顺延到今天':state===2?'建议今天做':'本周还差 '+left(l)+' 次'
  return `<div class="swipe-task${done?' is-done':''}"><div class="swipe-under" aria-hidden="true">${I(done?'rotate-ccw':'check',28)}</div>
  <article class="task s${state}"><div class="grow">${btn('edit:'+l.id,badge(l)+`<span class="details"><b>${escape(l.name)}</b><small>${kinds[l.typeCode]} · ${duration(actual(l,d))} · 本周 ${l.done.length}/${l.goal} 次</small><strong>${state===0?I('flame',16):''}${hint}</strong></span>`,'taskinfo','编辑'+l.name)}
- ${done&&hasLog(l.logs?.[d]?.type||l.typeCode)?btn('log:'+l.id+':'+d,I('square-pen',16)+'<span>'+escape(log||'补充记录')+'</span>','log'):''}</div>${btn('mark:'+l.id+':'+d,'','swipe-action',(done?'撤回':'完成')+l.name)}</article></div>`
+ ${done&&hasLog(l.logs?.[d]?.type||l.typeCode)?btn('log:'+l.id+':'+d,I('square-pen',16)+'<span>'+escape(log||'补充记录')+'</span>','log'):''}</div>${done?`<span aria-hidden="true" class="done-check">${I('check',21)}</span>`:''}${btn('mark:'+l.id+':'+d,'','swipe-action',(done?'撤回':'完成')+l.name)}</article></div>`
 }
 const holdRing='<svg class="hold-ring" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20" pathLength="100" stroke-dasharray="100" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>'
 function round(id,d,done,name,isClub=false){
@@ -343,7 +401,7 @@ file.onchange=async()=>{
 }
 function settings(){
 
- show('settings','林克伴读 · 1.1.4',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
+ show('settings','林克伴读 · 1.2.0',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
  <h3>计划和收藏</h3>${note(''+(standalone?'本机独立存储 · 记录保存在主屏幕 App 内，与 Safari 网页分开。换机或移除 App 前请手动导出。':'当前是浏览器测试环境。清除浏览器数据会删除这里的记录，请在 iPad 主屏幕 App 里正式使用。')+'')}
  <div class="actions">${btn('export',I('download')+'导出备份','primary')+btn('import',I('upload')+'导入备份','soft')}</div>
 
@@ -484,7 +542,17 @@ async function action(cmd){
  case 'close':return close()
  case 'yes':return decision?.()
  case 'secondary':return secondary?.()
- case 'today':case 'week':tab=a;sub='plan';syncKey();break
+ case 'statPeriod':statPeriod=v;break
+ case 'statSource':statSource=v;break
+ case 'statDay':statDate=v===today?null:v;statPeriod='day';break
+ case 'statNow':statDate=null;break
+ case 'statStep':{
+  const {start,end}=statsRange(statDate||today,statPeriod,p.first)
+  const next=v==='prev'?add(start,-1):add(end,1)
+  statDate=statsRange(next,statPeriod,p.first).end>=today?null:next
+  break
+ }
+ case 'today':case 'week':case 'stats':tab=a;sub='plan';syncKey();break
  case 'sub':sub=v;break
  case 'day':day=+v;return render()
  case 'prev':case 'next':k=add(k,a==='prev'?-7:7);day=k===current?index():0;break

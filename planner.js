@@ -31,15 +31,49 @@ export function subjectOf(task){
  if(task.typeCode==='other'&&task.name?.endsWith('词'))return 'english'
  return suggestSubject(task.name||task.title)
 }
-export function subjectMinutes(data,key){
- const totals={}
- const addTime=(item,n)=>{
-  const id=subjectOf(item)||'unassigned'
-  if(n>0)totals[id]=(totals[id]||0)+n
+export function statsRange(date,period,first){
+ if(period==='week'){
+  const start=firstOf(date,first)
+  return {start,end:add(start,6)}
  }
- for(const l of data.weeks[key]||[])for(const d of l.done)addTime(l,actual(l,d))
- for(const c of sessions(data,key))if(c.attended.includes(key))addTime(c,c.end-c.start)
- return totals
+ if(period==='month'){
+  const start=date.slice(0,7)+'-01'
+  return {start,end:add(add(start,32).slice(0,7)+'-01',-1)}
+ }
+ return {start:date,end:date}
+}
+// Calculate on demand so editing a log, changing its subject or undoing
+// attendance also updates past summaries. No second copy of the child's data.
+export function studyStats(data,date,period='week',source='all'){
+ const {start,end}=statsRange(date,period,data.first)
+ const days=[],totals={},entries=[]
+ let total=0
+ for(let day=start;day<=end;day=add(day,1)){
+  const key=firstOf(day,data.first),d=diff(day,key)
+  const row={date:day,total:0,totals:{}}
+  function record(item,n,kind){
+   if(!n)return
+   const id=subjectOf(item)||'unassigned'
+   totals[id]=(totals[id]||0)+n
+   row.totals[id]=(row.totals[id]||0)+n
+   row.total+=n
+   total+=n
+   if(period==='day')entries.push({id,name:item.name||item.title,kind,minutes:n})
+  }
+  if(source!=='club')for(const l of data.weeks[key]||[]){
+   if(l.done.includes(d))record(l,actual(l,d),'work')
+  }
+  if(source!=='work')for(const c of sessions(data,key,d)){
+   if(c.attended.includes(key))record(c,c.end-c.start,'club')
+  }
+  days.push(row)
+ }
+ const rows=Object.entries(totals).map(([id,minutes])=>({id,minutes,share:minutes/total}))
+ rows.sort((a,b)=>b.minutes-a.minutes)
+ return {start,end,days,totals,rows,total,entries}
+}
+export function subjectMinutes(data,key){
+ return studyStats(data,key).totals
 }
 export const legacy=name=>/阅读|晨读|绘本|读书|^raz$|^ng$/i.test(name)?'reading':/自学|预习|复习|自习/.test(name)?'study':/跳绳|整理|听力|录音|单词|词汇/.test(name)?'other':'homework'
 export const template=first=>examples.map(([name,minutes,goal,icon,days])=>({id:uid(),name,minutes,goal,icon,suggested:days.map(x=>(x+7-first)%7),done:[],typeCode:legacy(name)}))
