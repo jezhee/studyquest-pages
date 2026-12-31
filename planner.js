@@ -46,26 +46,30 @@ function statRows(totals,total){
  return Object.entries(totals).map(([id,minutes])=>({id,minutes,share:minutes/total}))
   .sort((a,b)=>b.minutes-a.minutes)
 }
-// Aggregate the two axes in one pass. Each drilldown's denominator is its
-// parent, while the ring and the stacked bars always use the full period.
+// Weekly copies have new IDs, but a task name is unique within a week.
+// Group by the same normalized name used when copying, within each slice.
 export function studyStats(data,date,period='week',source='all',dimension='subject'){
  const {start,end}=statsRange(date,period,data.first)
- const days=[],totals={},cross={}
+ const days=[],totals={},tasks={}
  let total=0
  for(let day=start;day<=end;day=add(day,1)){
   const key=firstOf(day,data.first),d=diff(day,key)
   const row={date:day,total:0,totals:{},entries:[]}
   function record(item,n,kind){
-   if(!n)return
    const subject=subjectOf(item)||'unassigned'
-   const [id,other]=dimension==='type'?[kind,subject]:[subject,kind]
-   const parts=cross[id]??={}
-   parts[other]=(parts[other]||0)+n
+   const id=dimension==='type'?kind:subject
+   const name=item.name||item.title,group=tasks[id]??=new Map()
+   const key=(kind==='club'?'club:':'work:')+norm(name)
+   if(!group.has(key))group.set(key,{name,count:0,minutes:0})
+   const task=group.get(key)
+   task.count++
+   task.minutes+=n
+   if(!n)return
    totals[id]=(totals[id]||0)+n
    row.totals[id]=(row.totals[id]||0)+n
    row.total+=n
    total+=n
-   row.entries.push({subject,name:item.name||item.title,kind,minutes:n})
+   row.entries.push({subject,name,kind,minutes:n})
   }
   if(source!=='club')for(const l of data.weeks[key]||[]){
    if(l.done.includes(d))record(l,actual(l,d),Object.hasOwn(kinds,l.typeCode)?l.typeCode:legacy(l.name))
@@ -76,7 +80,12 @@ export function studyStats(data,date,period='week',source='all',dimension='subje
   days.push(row)
  }
  const rows=statRows(totals,total)
- const breakdowns=Object.fromEntries(rows.map(({id,minutes})=>[id,statRows(cross[id],minutes)]))
+ const breakdowns=Object.fromEntries(rows.map(({id,minutes})=>{
+  const parts=[...tasks[id].values()].filter(task=>task.minutes)
+   .sort((a,b)=>b.minutes-a.minutes)
+   .map(task=>({...task,share:task.minutes/minutes}))
+  return [id,parts]
+ }))
  return {start,end,days,totals,rows,total,breakdowns,entries:period==='day'?days[0].entries:[]}
 }
 export function subjectMinutes(data,key){

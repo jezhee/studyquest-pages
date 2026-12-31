@@ -213,12 +213,12 @@ function statDetailTitle(title,total,cmd){
  return `<div class="stat-detail-title"><h3>${title}</h3><b>${total} 分钟</b>${btn(cmd,I('x',18),'plain','收起'+title)}</div>`
 }
 function statSplit(info,id){
- const other=statDimension==='subject'?'type':'subject'
- const title=statName(statDimension,id)+' · 按'+statDimensions[other]+'查看'
- return statDetailTitle(title,info.totals[id],'statSlice')+info.breakdowns[id].map(row=>`<div class="stat-part ${other}-${row.id}">
-  ${statBadge(other,row.id)}<b>${statName(other,row.id)}</b>
-  <div aria-hidden="true"><i style="width:${row.share*100}%"></i></div>
-  <span>${row.minutes} 分钟</span><strong>${statPercent(row.share)}</strong></div>`).join('')
+ const title=statName(statDimension,id)+' · 任务明细'
+ const tasks=info.breakdowns[id].map(({name,count,minutes,share})=>`<div class="stat-part">
+  <b>${escape(name)}</b><small>${count} 次</small>
+  <div aria-hidden="true"><i style="width:${share*100}%"></i></div>
+  <span>${minutes} 分钟</span><strong>${statPercent(share)}</strong></div>`).join('')
+ return statDetailTitle(title,info.totals[id],'statSlice')+`<div class="${statDimension}-${id}">${tasks}</div>`
 }
 // Expand only the chosen panel. Preserve the other chart, the selected
 // period, keyboard focus, and horizontal position in a long month.
@@ -675,7 +675,7 @@ function historyView(filter,page){
 }
 function settings(){
 
- show('settings','林克伴读 · 1.3.2',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
+ show('settings','林克伴读 · 1.3.3',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
  <h3>计划和收藏</h3>${note(''+(standalone?'本机独立存储 · 记录保存在主屏幕 App 内，与 Safari 网页分开。换机或移除 App 前请手动导出。':'当前是浏览器测试环境。清除浏览器数据会删除这里的记录，请在 iPad 主屏幕 App 里正式使用。')+'')}
  <div class="actions">${btn('export',I('download')+'导出备份','primary')+btn('import',I('upload')+'导入备份','soft')}</div>
 
