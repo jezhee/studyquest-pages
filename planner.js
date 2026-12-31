@@ -42,35 +42,42 @@ export function statsRange(date,period,first){
  }
  return {start:date,end:date}
 }
-// Calculate on demand so editing a log, changing its subject or undoing
-// attendance also updates past summaries. No second copy of the child's data.
-export function studyStats(data,date,period='week',source='all'){
+function statRows(totals,total){
+ return Object.entries(totals).map(([id,minutes])=>({id,minutes,share:minutes/total}))
+  .sort((a,b)=>b.minutes-a.minutes)
+}
+// Aggregate the two axes in one pass. Each drilldown's denominator is its
+// parent, while the ring and the stacked bars always use the full period.
+export function studyStats(data,date,period='week',source='all',dimension='subject'){
  const {start,end}=statsRange(date,period,data.first)
- const days=[],totals={},entries=[]
+ const days=[],totals={},cross={}
  let total=0
  for(let day=start;day<=end;day=add(day,1)){
   const key=firstOf(day,data.first),d=diff(day,key)
-  const row={date:day,total:0,totals:{}}
+  const row={date:day,total:0,totals:{},entries:[]}
   function record(item,n,kind){
    if(!n)return
-   const id=subjectOf(item)||'unassigned'
+   const subject=subjectOf(item)||'unassigned'
+   const [id,other]=dimension==='type'?[kind,subject]:[subject,kind]
+   const parts=cross[id]??={}
+   parts[other]=(parts[other]||0)+n
    totals[id]=(totals[id]||0)+n
    row.totals[id]=(row.totals[id]||0)+n
    row.total+=n
    total+=n
-   if(period==='day')entries.push({id,name:item.name||item.title,kind,minutes:n})
+   row.entries.push({subject,name:item.name||item.title,kind,minutes:n})
   }
   if(source!=='club')for(const l of data.weeks[key]||[]){
-   if(l.done.includes(d))record(l,actual(l,d),'work')
+   if(l.done.includes(d))record(l,actual(l,d),Object.hasOwn(kinds,l.typeCode)?l.typeCode:legacy(l.name))
   }
   if(source!=='work')for(const c of sessions(data,key,d)){
    if(c.attended.includes(key))record(c,c.end-c.start,'club')
   }
   days.push(row)
  }
- const rows=Object.entries(totals).map(([id,minutes])=>({id,minutes,share:minutes/total}))
- rows.sort((a,b)=>b.minutes-a.minutes)
- return {start,end,days,totals,rows,total,entries}
+ const rows=statRows(totals,total)
+ const breakdowns=Object.fromEntries(rows.map(({id,minutes})=>[id,statRows(cross[id],minutes)]))
+ return {start,end,days,totals,rows,total,breakdowns,entries:period==='day'?days[0].entries:[]}
 }
 export function subjectMinutes(data,key){
  return studyStats(data,key).totals

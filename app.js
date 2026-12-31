@@ -80,7 +80,7 @@ async function commit(data,reset=false){
  const b=prepare(data),raw=JSON.stringify(data)
  if(raw!==snapshot)await saveFamily(snapshot,raw,sound)
  p=data;book=b;snapshot=raw;broken=false
- if(reset){statDate=null;statPeriod='week';statSource='all';tab='today';sub='plan';previous=false;syncKey()}
+ if(reset){statDate=null;statPeriod='week';statDimension='subject';tab='today';sub='plan';previous=false;syncKey()}
 }
 async function mutate(fn){
  const data=structuredClone(p)
@@ -149,9 +149,9 @@ async function guard(fn){
 function status(){return `<span class="offline">${escape(cacheText)}</span>`}
 const gem=r=>`<i class="gem r${r}"></i>`
 const statsIcon='<svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M5 19v-6m7 6V5m7 14V9"/></svg>'
-const statUnits={day:'日',week:'周',month:'月'},statSources={all:'合计',work:'作业',club:'兴趣班'}
+const statUnits={day:'日',week:'周',month:'月'},statDimensions={subject:'科目',type:'类型'}
 const statNow={day:'今天',week:'本周',month:'本月'}
-let statPeriod='week',statSource='all',statDate=null
+let statPeriod='week',statDimension='subject',statDate=null
 const subjectName=id=>subjects[id]||'未分类'
 function statPicker(cmd,options,chosen,label){
  return `<div class="segments" role="group" aria-label="${label}">${Object.entries(options).map(([id,text])=>`<button type="button" data-do="${cmd}:${id}" class="${id===chosen?'active':''}" aria-pressed="${id===chosen}">${text}</button>`).join('')}</div>`
@@ -162,49 +162,101 @@ function statDateLabel({start,end}){
  if(statPeriod==='day')return year+short(start)+' · 周'+daytext(start)
  return year+short(start)+' – '+(start.slice(0,4)===end.slice(0,4)?'':end.slice(0,4)+'年')+short(end)
 }
+const typeIcons={homework:'notebook-pen',reading:'book-open',study:'graduation-cap',other:'sparkles'}
+const statName=(dimension,id)=>dimension==='subject'?subjectName(id):kinds[id]
+const statBadge=(dimension,id)=>dimension==='subject'?badge(id):`<span class="badge type-${id}">${I(typeIcons[id],22)}</span>`
+const statPercent=share=>(share<.0005?'&lt;0.1':Math.round(share*1000)/10)+'%'
+const workReport=()=>studyStats(p,statDate||today,statPeriod,'work',statDimension)
+function statArc(start,share,id){
+ // Draw actual arc paths. Overlaid dashed circles can capture taps on
+ // another sector in touch browsers, especially for thin slices.
+ const sweep=share*Math.PI*2,gap=share===1?0:Math.min(.027,sweep*.14)
+ const point=a=>[56+46*Math.cos(a),56+46*Math.sin(a)].join(' ')
+ const a=start+gap/2,b=start+sweep-gap/2
+ const attrs=`class="${statDimension}-${id}" data-do="statSlice:${id}"`
+ return share===1?`<circle ${attrs} cx="56" cy="56" r="46"/>`:
+  `<path ${attrs} d="M${point(a)} A46 46 0 ${b-a>Math.PI?1:0} 1 ${point(b)}"/>`
+}
 function statBreakdown({rows,total}){
- let offset=0
- const circumference=2*Math.PI*46
+ let angle=-Math.PI/2
  const arcs=rows.map(({id,share})=>{
-  const length=share*circumference, gap=rows.length===1?0:Math.min(1.3,length*.14)
-  const arc=`<circle class="subject-${id}" r="46" cx="56" cy="56" stroke-dasharray="${length-gap} ${circumference}" stroke-dashoffset="${-offset-gap/2}"/>`
-  offset+=length
+  const arc=statArc(angle,share,id)
+  angle+=share*2*Math.PI
   return arc
  }).join('')
- const legend=rows.map(({id,minutes,share})=>{
-  const pct=share<.0005?'&lt;0.1':String(Math.round(share*1000)/10)
-  return `<div class="stat-row subject-${id}"><i></i>${badge(id)}<b>${subjectName(id)}</b><span>${minutes} 分钟</span><strong>${pct}%</strong></div>`
- }).join('')
+ const legend=rows.map(({id,minutes,share})=>`<button type="button" class="stat-row ${statDimension}-${id}" data-do="statSlice:${id}" aria-controls="stat-split" aria-expanded="false">
+  <i></i>${statBadge(statDimension,id)}<b>${statName(statDimension,id)}</b><span>${minutes} 分钟</span><strong>${statPercent(share)}</strong>${I('chevron-down',16)}</button>`).join('')
  return `<div class="stat-breakdown"><div class="stat-ring">
   <svg viewBox="0 0 112 112" aria-hidden="true" fill="none" stroke-width="15" stroke="#e7eeea">${arcs||'<circle cx="56" cy="56" r="46"/>'}</svg>
   <div><small>总时长</small><strong>${total}</strong>分钟</div></div>
-  <div class="stat-legend">${legend||'<p class="muted">这段时间还没有记录用时。</p>'}</div></div>`
+  <div class="stat-legend">${legend||'<p class="muted">这段时间还没有记录作业用时。</p>'}</div></div>
+  <div id="stat-split" class="stat-expand" aria-live="polite"></div>`
 }
 function statTrend({days,rows}){
  const monthly=statPeriod==='month',max=Math.max(...days.map(d=>d.total))
  const scale=Math.ceil(max/30)*30
  const bars=days.map(({date,total,totals},i)=>{
   const label=monthly?i+1:'周'+daytext(date)
-  const stack=rows.filter(r=>totals[r.id]).map(r=>`<i class="subject-${r.id}" style="height:${100*totals[r.id]/scale}%"></i>`).join('')
+  const stack=rows.filter(r=>totals[r.id]).map(r=>`<i class="${statDimension}-${r.id}" style="height:${100*totals[r.id]/scale}%"></i>`).join('')
   const caption=!monthly&&total?`<b>${total}</b>`:''
-  return btn('statDay:'+date,`<span>${caption}${stack}</span><small>${label}</small>`,date===today?'is-today':'',short(date)+'，'+total+' 分钟',date>today)
+  return `<button type="button" data-do="statDay:${date}" class="${date===today?'is-today':''}" aria-controls="stat-day" aria-expanded="false" aria-label="${short(date)}，${total} 分钟" ${date>today?'disabled':''}><span>${caption}${stack}</span><small>${label}</small></button>`
  }).join('')
  return `<section class="stat-panel"><h2>每日用时（分钟）<small>点柱形看当天明细</small></h2>
  <div class="stat-chart"><div class="stat-axis"><small>${scale}</small><small>${scale/2}</small><small>0</small></div>
- <div class="stat-scroll"><div class="stat-bars ${monthly?'monthly':''}">${bars}</div></div></div></section>`
+ <div class="stat-scroll"><div class="stat-bars ${monthly?'monthly':''}">${bars}</div></div></div>
+ <div id="stat-day" class="stat-expand" aria-live="polite"></div></section>`
 }
 function statDetails({entries}){
- return `<section class="stat-panel"><h2>用时明细</h2>${entries.map(({id,kind,name,minutes})=>`<div class="stat-entry">${badge(id)}<b>${escape(name)}</b><small>${statSources[kind]}</small><strong>${minutes} 分钟</strong></div>`).join('')}</section>`
+ return entries.map(({subject,kind,name,minutes})=>`<div class="stat-entry">${badge(subject)}<b>${escape(name)}</b><small>${subjectName(subject)} · ${kinds[kind]}</small><strong>${minutes} 分钟</strong></div>`).join('')||'<p class="muted">这一天还没有记录作业用时。</p>'
+}
+function statDetailTitle(title,total,cmd){
+ return `<div class="stat-detail-title"><h3>${title}</h3><b>${total} 分钟</b>${btn(cmd,I('x',18),'plain','收起'+title)}</div>`
+}
+function statSplit(info,id){
+ const other=statDimension==='subject'?'type':'subject'
+ const title=statName(statDimension,id)+' · 按'+statDimensions[other]+'查看'
+ return statDetailTitle(title,info.totals[id],'statSlice')+info.breakdowns[id].map(row=>`<div class="stat-part ${other}-${row.id}">
+  ${statBadge(other,row.id)}<b>${statName(other,row.id)}</b>
+  <div aria-hidden="true"><i style="width:${row.share*100}%"></i></div>
+  <span>${row.minutes} 分钟</span><strong>${statPercent(row.share)}</strong></div>`).join('')
+}
+// Expand only the chosen panel. Preserve the other chart, the selected
+// period, keyboard focus, and horizontal position in a long month.
+function expandStats(cmd,value){
+ const slice=cmd==='statSlice',box=$(slice?'#stat-split':'#stat-day')
+ const selected=value&&box.dataset.selected!==value?value:''
+ const panel=box.closest('.stat-panel')
+ const previous=panel.querySelector('button[aria-expanded="true"]')
+ panel.querySelectorAll('[data-do^="'+cmd+':"]').forEach(el=>{
+  const active=el.dataset.do===cmd+':'+selected
+  el.classList.toggle('selected',active)
+  if(el.tagName==='BUTTON')el.setAttribute('aria-expanded',String(active))
+ })
+ box.dataset.selected=selected
+ if(!selected){
+  box.replaceChildren()
+  if(!value)previous?.focus({preventScroll:true})
+  return
+ }
+ const info=workReport()
+ if(slice)box.innerHTML=statSplit(info,selected)
+ else{
+  const day=info.days.find(d=>d.date===selected)
+  box.innerHTML=statDetailTitle(short(selected)+' 周'+daytext(selected),day.total,cmd)+statDetails(day)
+ }
+ const rect=box.getBoundingClientRect()
+ const delta=Math.min(rect.height,innerHeight*.4)+rect.top+16-innerHeight
+ if(delta>0)window.scrollBy({top:delta,behavior:reduce.matches?'auto':'smooth'})
 }
 function statistics(){
- const info=studyStats(p,statDate||today,statPeriod,statSource),now=info.end>=today
+ const info=workReport(),now=info.end>=today
  const when=statPeriod==='day'?'天':statUnits[statPeriod]
  return `<div class="stats">
  <div class="stat-head"><h1>学习统计</h1>${statPicker('statPeriod',statUnits,statPeriod,'统计周期')}
  <div class="stat-date">${btn('statStep:prev',I('chevron-left'),'white','上一'+when)}<b aria-live="polite">${statDateLabel(info)}</b>${btn('statStep:next',I('chevron-right'),'white','下一'+when,now)}${btn('statNow',statNow[statPeriod],'soft','回到'+statNow[statPeriod],now)}</div></div>
- <section class="stat-panel"><div class="stat-heading"><h2>科目占比</h2>${statPicker('statSource',statSources,statSource,'统计范围')}</div>${statBreakdown(info)}</section>
- ${info.total?(statPeriod==='day'?statDetails(info):statTrend(info)):''}
- <p class="muted">作业统计所有已完成的任务，优先使用实际用时，未填写时按预计时长计算。兴趣班只统计已上过的课。</p></div>`
+ <section class="stat-panel"><div class="stat-heading"><h2>${statDimensions[statDimension]}占比</h2>${statPicker('statDimension',statDimensions,statDimension,'分类方式')}</div>${statBreakdown(info)}</section>
+ ${info.total?(statPeriod==='day'?`<section class="stat-panel"><h2>用时明细</h2>${statDetails(info)}</section>`:statTrend(info)):''}
+ <p class="muted">只统计已完成的任务，不含兴趣班。未填写实际用时的任务按预计时长计算。</p></div>`
 }
 function nav(){
  return `<nav>${btn('settings','<img src="art/180.png" alt=""><b>林克伴读</b>','brand','林克伴读与设置')}
@@ -231,6 +283,14 @@ function render(){
   snapshot=old;return
  }
  app.innerHTML=p?nav()+(tab==='today'?home():tab==='stats'?statistics():week())+`<div class="bottom">${btn('settings',I('settings',18)+' 设置与备份','plain')+status()}</div>`:welcome()
+ // Touch WebKit may skip synthetic clicks on SVG paths that only have
+ // a delegated handler on document. Bind the sector itself once per render.
+ if(tab==='stats')for(const arc of app.querySelectorAll('.stat-ring [data-do]')){
+  arc.addEventListener('click',e=>{
+   e.stopPropagation()
+   guard(()=>action(arc.dataset.do))
+  })
+ }
 }
 function home(){
  const d=index(),ls=list(),a=agenda(ls,d),cs=sessions(p,k,d),pending=cs.filter(c=>!c.attended.includes(k))
@@ -479,7 +539,7 @@ function historyView(filter,page){
 }
 function settings(){
 
- show('settings','林克伴读 · 1.2.4',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
+ show('settings','林克伴读 · 1.2.5',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
  <h3>计划和收藏</h3>${note(''+(standalone?'本机独立存储 · 记录保存在主屏幕 App 内，与 Safari 网页分开。换机或移除 App 前请手动导出。':'当前是浏览器测试环境。清除浏览器数据会删除这里的记录，请在 iPad 主屏幕 App 里正式使用。')+'')}
  <div class="actions">${btn('export',I('download')+'导出备份','primary')+btn('import',I('upload')+'导入备份','soft')}</div>
 
@@ -629,8 +689,8 @@ async function action(cmd){
  case 'yes':return decision?.()
  case 'secondary':return secondary?.()
  case 'statPeriod':statPeriod=v;break
- case 'statSource':statSource=v;break
- case 'statDay':statDate=v===today?null:v;statPeriod='day';break
+ case 'statDimension':statDimension=v;return render()
+ case 'statSlice':case 'statDay':return expandStats(a,v)
  case 'statNow':statDate=null;break
  case 'statStep':{
   const {start,end}=statsRange(statDate||today,statPeriod,p.first)
