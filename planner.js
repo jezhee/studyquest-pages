@@ -276,6 +276,20 @@ export function exchange(p,t,cell,source){
  p.trades=p.trades.filter(tr=>tr.at<=at)
  p.trades.push({at,target:t.id,spend:ranks.map((_,i)=>i===source?cost:0),cell})
 }
+// Append to the same draft as the change. A rejected or cancelled edit
+// therefore never creates a history entry, and backups retain the history.
+export function activity(data,kind,name,date,details=[],week=false){
+ data.activity??=[]
+ data.activity.push({kind,name,date,details,week,at:Date.now()})
+}
+export function edited(data,name,date,before,after,week=true){
+ const details=[]
+ for(const key of Object.keys(after)){
+  const a=String(before[key]||'未填'),b=String(after[key]||'未填')
+  if(a!==b)details.push(key+'：'+a+' → '+b)
+ }
+ if(details.length)activity(data,'edit',name,date,details,week)
+}
 export function validate(p){
  assert(p&&[2,7].includes(p.first)&&p.weeks&&typeof p.weeks==='object'&&!Array.isArray(p.weeks))
  const date=k=>typeof k==='string'&&/^\d{4}-\d\d-\d\d$/.test(k)&&Number.isFinite(stamp(k))&&firstOf(k,p.first)===k
@@ -284,6 +298,10 @@ export function validate(p){
  const validSubject=t=>t.subject===undefined||t.subject===''||Object.hasOwn(subjects,t.subject)
  const ids=new Set(),id=x=>typeof x==='string'&&/^[\w-]{1,80}$/.test(x)&&!ids.has(x)&&ids.add(x)
  const str=(s,n)=>typeof s==='string'&&s.length<=n
+ if(p.activity!==undefined)assert(Array.isArray(p.activity)&&p.activity.every(e=>
+  e&&['done','undo','edit'].includes(e.kind)&&str(e.name,160)&&int(e.at,0,8640000000000000)
+  &&typeof e.week==='boolean'&&typeof e.date==='string'&&/^\d{4}-\d\d-\d\d$/.test(e.date)&&Number.isFinite(stamp(e.date))
+  &&Array.isArray(e.details)&&e.details.every(t=>str(t,5000))))
  for(const [key,list] of Object.entries(p.weeks)){
   assert(date(key)&&Array.isArray(list))
   for(const l of list){

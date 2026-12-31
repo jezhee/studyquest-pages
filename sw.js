@@ -2,7 +2,7 @@
 // short, resumable jobs so iPadOS can suspend the worker between files.
 const root=self.registration.scope
 const prefix='studyquest@'+root+':'
-const release='1.2.1',version=prefix+release
+const release='1.2.2',version=prefix+release
 const core=['index.html','app.js','storage.js','planner.js','catalog.js','style.css']
 const media=['app.webmanifest','Shard.wav','art/Reader.webp',...[180,192,512].map(n=>'art/'+n+'.png'),
  ...Array.from({length:10},(_,n)=>'art/Atlas'+n+'.webp'),
@@ -10,8 +10,8 @@ const media=['app.webmanifest','Shard.wav','art/Reader.webp',...[180,192,512].ma
  ...Array.from({length:40},(_,n)=>'motion/'+n+'.mp4')]
 const paths=[...core,...media],urls=paths.map(path=>new URL(path,root).href)
 // Only reuse media from releases with the same art, audio and videos.
-const prior=[prefix+'1.2.0',prefix+'1.1.4',prefix+'1.1.3',prefix+'1.1.2',prefix+'1.1.1']
-if(new URL(root).hostname==='127.0.0.1')prior.push('studyquest-1.2.0','studyquest-1.1.4','studyquest-1.1.3','studyquest-1.1.2','studyquest-1.1.1')
+const prior=[prefix+'1.2.1',prefix+'1.2.0',prefix+'1.1.4',prefix+'1.1.3',prefix+'1.1.2',prefix+'1.1.1']
+if(new URL(root).hostname==='127.0.0.1')prior.push('studyquest-1.2.1','studyquest-1.2.0','studyquest-1.1.4','studyquest-1.1.3','studyquest-1.1.2','studyquest-1.1.1')
 const pending=new Map()
 async function previous(){
  const names=await caches.keys()
@@ -40,7 +40,9 @@ async function ensure(i){
  const cache=await caches.open(version),url=urls[i]
  if(await cache.match(url))return
  const saved=i>=core.length&&await oldMedia(url)
- await cache.put(url,saved||await download(i))
+ const response=saved||await download(i)
+ // A manual Files import can finish while this network request is pending.
+ if(!await cache.match(url))await cache.put(url,response)
 }
 function store(i){
  if(!pending.has(i))pending.set(i,ensure(i).finally(()=>pending.delete(i)))
@@ -78,6 +80,7 @@ self.addEventListener('message',e=>{
   try{
    if(e.data==='verify')return port.postMessage(!(await inspect()).missing.length)
    if(e.data==='inspect')return port.postMessage(await inspect())
+   if(e.data==='pack')return port.postMessage({version,root,media})
    const i=e.data?.store
    if(!Number.isInteger(i)||i<0||i>=urls.length)throw Error('unknown resource')
    await store(i)

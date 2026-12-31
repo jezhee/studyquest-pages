@@ -1,6 +1,6 @@
 import {loadFamily,saveFamily,watch,standalone,installation,legacyKey} from './storage.js'
 import {icons,items} from './catalog.js'
-import {subjects,subjectOf,suggestSubject,subjectMinutes,studyStats,statsRange,initialMinutes,ranks,families,kinds,limits,odds,costs,localDay,pad,add,diff,weekday,firstOf,uid,norm,template,blank,copyTo,left,backlog,roll,priority,sum,agenda,board,reorder,assert,toggle,sessions,actual,weekTimes,minutes,schedule,attend,marks,byId,prepare,exchange,validate} from './planner.js'
+import {subjects,subjectOf,suggestSubject,subjectMinutes,studyStats,statsRange,initialMinutes,ranks,families,kinds,limits,odds,costs,localDay,pad,add,diff,weekday,firstOf,uid,norm,template,blank,copyTo,left,backlog,roll,priority,sum,agenda,board,reorder,assert,toggle,sessions,actual,weekTimes,minutes,schedule,attend,marks,byId,prepare,exchange,validate,activity,edited} from './planner.js'
 const $=s=>document.querySelector(s), app=$('#app'),modal=$('#modal'),file=$('#import')
 const reduce=matchMedia('(prefers-reduced-motion: reduce)')
 const I=(name,size=21)=>`<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]||''}</svg>`
@@ -50,7 +50,16 @@ const duration=n=>n?n+' 分钟':'不限时'
 const hasLog=l=>['study','reading'].includes(l)
 const summary=e=>!e?'':[e.book?'《'+e.book+'》':'',e.pages?e.pages+' 页':'',e.minutes?e.minutes+' 分钟':'',e.note].filter(Boolean).join(' · ')
 const chime=new Audio()
-fetch('./Shard.wav').then(r=>r.blob()).then(b=>{chime.src=URL.createObjectURL(new Blob([b],{type:'audio/wav'}));chime.load()}).catch(()=>{chime.src='./Shard.wav'})
+async function loadChime(){
+ try{
+  const response=await fetch('./Shard.wav')
+  if(!response.ok)return
+  const blob=await response.blob()
+  if(chime.src.startsWith('blob:'))URL.revokeObjectURL(chime.src)
+  chime.src=URL.createObjectURL(new Blob([blob],{type:'audio/wav'}));chime.load()
+ }catch{}
+}
+loadChime()
 let p,book,snapshot,today=localDay(),current,k,day,tab='today',sub='plan',first=7,rank=-1,previous=false,activeDialog='',onSave,decision,delAction,secondary,confirmBack,dispose,sound=true,cacheText='正在准备离线资源',toastTimer,broken=false
 const lesson=id=>p.weeks[k]?.find(t=>t.id===id), club=id=>p.clubs.find(c=>c.id===id)
 const list=()=>p.weeks[k]||[], index=()=>diff(today,k)
@@ -236,12 +245,19 @@ function home(){
  ${cs.length?`<section><h2>今日兴趣班<small>${cs.length} 节　·　共 ${sum(cs,c=>c.end-c.start)} 分钟</small></h2>${cs.map(course).join('')}</section>`:''}
  ${!ls.length?empty():''}${group('今日目标',a.due)}${group('今日已完成',a.checked)}${group('自由安排',a.flex)}`
 }
+const passStamp=`<svg class="pass-stamp" viewBox="0 0 94 58" aria-hidden="true">
+ <rect x="3" y="5" width="88" height="48" rx="10" fill="#f1fdf7" stroke="currentColor" stroke-width="3"/>
+ <rect x="7.5" y="9.5" width="79" height="39" rx="6" fill="none" stroke="currentColor" stroke-width="1.3"/>
+ <text x="46" y="37" text-anchor="middle" fill="currentColor">pass</text>
+ <path d="M11 19h2m58 24h3m-42-7h2m6-31h4m19 48h2M5 40l-3 1m84-16h2M18 10h2m45 22h1m-8-10h2" stroke="white" stroke-width="1.6" opacity=".85"/>
+ <path d="M18 44h2m9-30h1m46 1h2M9 32h2m51 10h1" stroke="currentColor" stroke-width="1.6" opacity=".55"/>
+</svg>`
 function card(l,d){
  const state=priority(l,d),done=state===4,log=summary(l.logs?.[d])
  const hint=done?'今日已打卡':state===0?'从今天起每天都要做':state===1?'剩余天数不足，请调整目标':backlog(l,d)?'顺延到今天':state===2?'建议今天做':'本周还差 '+left(l)+' 次'
  return `<div class="swipe-task${done?' is-done':''}"><div class="swipe-under" aria-hidden="true">${I(done?'rotate-ccw':'check',28)}</div>
  <article class="task s${state}"><div class="grow">${btn('edit:'+l.id,badge(l)+`<span class="details"><b>${escape(l.name)}</b><small>${kinds[l.typeCode]} · ${duration(actual(l,d))} · 本周 ${l.done.length}/${l.goal} 次</small><strong>${state===0?I('flame',16):''}${hint}</strong></span>`,'taskinfo','编辑'+l.name)}
- ${done&&hasLog(l.logs?.[d]?.type||l.typeCode)?btn('log:'+l.id+':'+d,I('square-pen',16)+'<span>'+escape(log||'补充记录')+'</span>','log'):''}</div>${done?`<span aria-hidden="true" class="done-check">${I('check',21)}</span>`:''}${btn('mark:'+l.id+':'+d,'','swipe-action',(done?'撤回':'完成')+l.name)}</article></div>`
+ ${done&&hasLog(l.logs?.[d]?.type||l.typeCode)?btn('log:'+l.id+':'+d,I('square-pen',16)+'<span>'+escape(log||'补充记录')+'</span>','log'):''}</div>${done?passStamp:''}${btn('mark:'+l.id+':'+d,'','swipe-action',(done?'撤回':'完成')+l.name)}</article></div>`
 }
 const holdRing='<svg class="hold-ring" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20" pathLength="100" stroke-dasharray="100" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>'
 function round(id,d,done,name,isClub=false){
@@ -255,7 +271,7 @@ function course(c){
 }
 function empty(){
  const last=p.weeks[add(k,-7)]||[]
- return `<section class="empty"><h2>这周还没有任务</h2>${last.length?btn('last','沿用上周的 '+last.length+' 项任务','primary'):''}${btn('new',I('plus')+'自己添加任务','soft')+btn('paper','导入示例周计划','soft')}</section>`
+ return `<section class="empty"><h2>这周还没有任务</h2><div class="empty-options">${last.length?btn('last','沿用上周的 '+last.length+' 项任务','primary'):''}${btn('copy',I('copy',18)+'复制任务','soft')}</div>${btn('new',I('plus')+'自己添加任务','soft')+btn('paper','导入示例周计划','soft')}</section>`
 }
 function weeklyTask(l){
  const count=l.done.length
@@ -269,7 +285,7 @@ function weekHeader(){
  const tabs=[['plan','作业计划'],['club','兴趣班'],['day','每日回顾']]
  const compact=date=>Number(date.slice(5,7))+'.'+Number(date.slice(8))
  const label=k===current?range(k):k.slice(0,4)+'.'+compact(k)+' – '+compact(add(k,6))
- const action=sub==='plan'?btn('copy',I('copy',18)+'复制任务','primary'):sub==='club'?btn('new',I('plus',18)+'安排兴趣班','primary'):''
+ const action=sub==='club'?btn('new',I('plus',18)+'安排兴趣班','primary'):''
  return `<div class="weekhead">
  <div class="week-tabs" role="group" aria-label="周计划视图">${tabs.map(([id,title])=>`<button type="button" data-do="sub:${id}" aria-pressed="${id===sub}">${title}</button>`).join('')}</div>
  <div class="week-picker">${btn('prev',I('chevron-left'),'white','上一周')}<b aria-live="polite">${label}</b>${btn('next',I('chevron-right'),'white','下一周')}${k===current?'<span>本周</span>':btn('now','回本周','soft')}</div>
@@ -286,9 +302,8 @@ function week(){
  }
  if(!ls.length)return head+empty()
  const times=weekTimes(ls,index()),a=agenda(ls,index())
- const timeRow=(key,label,cls)=>`<tr class="${cls}"><th scope="row">${label}<small>（分钟）</small></th>${days((d,date)=>`<th class="${date===today?'today ':''}${key==='actual'&&times[d].estimated?'estimated':''}">${times[d][key]}</th>`)}</tr>`
  return head+`<div class="tablewrap"><table aria-label="每周作业计划"><thead><tr class="week-dates"><th scope="col">任务 <span>已完成 ${a.completed}/${a.total} 次</span></th>${days((d,date)=>`<th scope="col" class="${date===today?'today':''}">${dayLabel(date)}</th>`)}</tr>
- ${timeRow('actual','实际用时','work-time')}${timeRow('planned','计划用时','plan-time')}</thead><tbody>
+ <tr class="work-time"><th scope="row">实际 / 计划<small>（分钟）</small></th>${days((d,date)=>`<td class="${date===today?'today':''}"><b class="${times[d].estimated?'estimated':''}">${times[d].actual}</b><span> / ${times[d].planned}</span></td>`)}</tr></thead><tbody>
  ${board(ls).map(l=>`<tr data-lesson="${l.id}" class="${left(l)?'':'achieved'}"><td>${weeklyTask(l)}</td>
  ${days((d,date)=>{const done=l.done.includes(d),s=l.suggested.includes(d)
  return '<td class="'+(date===today?'today':'')+'">'+btn('mark:'+l.id+':'+d,(done?I('check',18):'')+holdRing,'cell hold '+(done?'checked':s?'suggested':''),l.name+' 周'+daytext(date)+(done?' 已完成':s?' 建议日':' 打卡'),date>today||!done&&!left(l))+'</td>'})}</tr>`).join('')}</tbody>
@@ -304,7 +319,7 @@ const field=(name,label,value='',type='text',opts='')=>`<label class="field">${l
 const note=(s)=>`<p class="muted">${s}</p>`
 function edit(l){
  const v=l||{icon:0,goal:1,minutes:0,typeCode:'homework',suggested:[],done:[]}
- show('edit',l?'编辑任务':'添加任务',`${note(range(k))}
+ show('edit',l?'编辑任务':'添加任务',`${note(range(k))}${!l&&list().length&&Object.keys(p.weeks).some(x=>x!==k&&p.weeks[x].length)?btn('copy',I('copy',18)+'从其他周复制','soft'):''}
  ${field('name','任务名称',l?.name,'text','maxlength="32" required placeholder="例如，故事阅读"')}
  <h3>任务类型</h3>${choices('type',Object.entries(kinds),v.typeCode)}${subjectChoices(l)}
  <h3>每周几次</h3>${choices('goal',Array.from({length:7},(_,i)=>[i+1,i+1]),v.goal,false,'',Array.from({length:v.done.length},(_,i)=>i))}
@@ -319,7 +334,13 @@ function edit(l){
   assert(!list().some(x=>x.id!==l?.id&&norm(x.name)===norm(name)),'本周已经有这项任务了。')
   const next={...v,id:v.id||uid(),name,goal:+f.get('goal'),minutes:+f.get('minutes'),suggested:f.getAll('day').map(Number),typeCode:f.get('type'),subject:f.get('subject')||''}
   if(v.carryIn)next.carryIn=Math.min(next.goal,v.carryIn)
-  await mutate(data=>{const ls=data.weeks[k]??=[];if(l)ls[ls.findIndex(t=>t.id===l.id)]=next;else ls.push(next)})
+  await mutate(data=>{
+   const ls=data.weeks[k]??=[]
+   if(l){
+    edited(data,l.name,k,taskFields(l),taskFields(next))
+    ls[ls.findIndex(t=>t.id===l.id)]=next
+   }else ls.push(next)
+  })
  }
  if(l)delAction=()=>confirmBox('删除「'+escape(l.name)+'」？','将一并删除本周的打卡和学习记录，收藏会按剩余打卡次数重新计算。','确认删除',()=>mutate(data=>data.weeks[k]=data.weeks[k].filter(t=>t.id!==l.id)))
 }
@@ -352,7 +373,12 @@ function logForm(l,d){
  onSave=async f=>{
   const entry={type,book:(f.get('book')||'').trim(),note:f.get('note').trim()}
   for(const n of ['pages','minutes'])if(f.get(n))entry[n]=+f.get(n)
-  if(done)await mutate(data=>{const t=data.weeks[k].find(t=>t.id===l.id);(t.logs??={})[d]=entry})
+  if(done)await mutate(data=>{
+   const t=data.weeks[k].find(t=>t.id===l.id)
+   edited(data,l.name,add(k,d),recordFields(e),recordFields(entry),false)
+   t.logs??={}
+   t.logs[d]=entry
+  })
   else await check(l,d,entry)
  }
 }
@@ -364,7 +390,12 @@ function mark(l,d){
 }
 async function check(l,d,e){
  let completed
- await mutate(data=>{completed=toggle(data.weeks[k].find(t=>t.id===l.id),k,d,today,e)})
+ await mutate(data=>{
+  const task=data.weeks[k].find(t=>t.id===l.id)
+  completed=toggle(task,k,d,today,e)
+  const record=completed?e:l.logs?.[d]
+  activity(data,completed?'done':'undo',l.name,add(k,d),[summary(record)||duration(l.minutes)])
+ })
  if(completed)prize(book.latest,book.duplicate)
  else notice('已撤回打卡')
 }
@@ -383,7 +414,11 @@ function courseForm(c,d){
   const days=f.getAll('day')
   assert(days.length,'请选择上课日期。')
   const slots=days.map(x=>({day:+x,title:f.get('title'),start:value(f.get('start')),end:value(f.get('end')),icon:c?.icon??9,subject:f.get('subject')||''}))
-  await mutate(data=>schedule(data,k,c?.id,slots,f.get('repeat')==='1'))
+  const repeat=f.get('repeat')==='1'
+  await mutate(data=>{
+   schedule(data,k,c?.id,slots,repeat)
+   if(c)edited(data,c.title,k,courseFields(c,[c.day],c.first!==c.last),courseFields(slots[0],slots.map(s=>s.day),repeat))
+  })
  }
  if(c)delAction=()=>{
   const future=$('[name=repeat]:checked').value==='1'
@@ -391,7 +426,11 @@ function courseForm(c,d){
  }
 }
 async function recordCourse(c){
- const go=()=>mutate(data=>attend(data.clubs.find(t=>t.id===c.id),k,today))
+ const go=()=>mutate(data=>{
+  const next=data.clubs.find(t=>t.id===c.id)
+  attend(next,k,today)
+  activity(data,next.attended.includes(k)?'done':'undo',c.title,add(k,c.day),['兴趣班 · '+hours(c)])
+ })
  if(c.attended.includes(k))confirmBox('撤回上课记录？',escape(c.title)+' · '+short(add(k,c.day))+' '+hours(c),'确认撤回',go)
  else return go()
 }
@@ -412,17 +451,43 @@ file.onchange=async()=>{
   },snapshot?'先导出原记录':'',()=>download(snapshot,'原始记录-'+today),true)
  }catch{notice('文件无法识别，请选择完整的林克伴读 JSON 备份。')}
 }
+const activityNames={all:'全部',done:'完成',undo:'撤回',edit:'修改'}
+const recordFields=log=>({书名:log?.book,页数:log?.pages,时长:log?.minutes?duration(log.minutes):'',内容:log?.note})
+const weekdayList=days=>[...days].sort().map(d=>'周'+daytext(add(k,d))).join('、')||'未指定'
+function taskFields(l){
+ return {名称:l.name,科目:subjectName(subjectOf(l)),类型:kinds[l.typeCode],每周:l.goal+' 次',建议日:weekdayList(l.suggested),预计用时:duration(l.minutes)}
+}
+function courseFields(c,days,repeat){
+ return {课程:c.title.trim(),科目:subjectName(subjectOf(c)),上课日:weekdayList(days),时间:hours(c),重复:repeat?'每周':'单次'}
+}
+function historyView(filter,page){
+ const size=30,entries=(p.activity||[]).filter(r=>filter==='all'||r.kind===filter).reverse()
+ const rows=entries.slice(page*size,(page+1)*size).map(r=>{
+  const t=new Date(r.at)
+  const stamp=localDay(t)+' '+pad(t.getHours())+':'+pad(t.getMinutes())+':'+pad(t.getSeconds())
+  const context=r.week?'周计划 '+r.date+' 至 '+add(r.date,6):'任务日期 '+r.date
+  return `<article class="history-entry"><div><span class="op-${r.kind}">${activityNames[r.kind]}</span><b>${escape(r.name)}</b></div>
+  <small>${stamp}　·　${context}</small>
+  ${r.details.map(s=>`<p>${escape(s)}</p>`).join('')}</article>`
+ }).join('')
+ show('history','操作记录',`<div class="history-top">${btn('settings',I('chevron-left',17)+'设置','plain')}
+ <div class="segments">${Object.entries(activityNames).map(([id,text])=>btn('history:'+id,text,filter===id?'active':'')).join('')}</div></div>
+ ${rows||note('还没有这类操作。这里会记录从本次更新开始的打卡、撤回和修改。')}
+ ${entries.length>size?`<div class="actions">${btn('history:'+filter+':'+(page-1),'上一页','soft','上一页',!page)}<small>${page+1} / ${Math.ceil(entries.length/size)}</small>${btn('history:'+filter+':'+(page+1),'下一页','soft','下一页',(page+1)*size>=entries.length)}</div>`:''}`)
+}
 function settings(){
 
- show('settings','林克伴读 · 1.2.1',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
+ show('settings','林克伴读 · 1.2.2',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
  <h3>计划和收藏</h3>${note(''+(standalone?'本机独立存储 · 记录保存在主屏幕 App 内，与 Safari 网页分开。换机或移除 App 前请手动导出。':'当前是浏览器测试环境。清除浏览器数据会删除这里的记录，请在 iPad 主屏幕 App 里正式使用。')+'')}
  <div class="actions">${btn('export',I('download')+'导出备份','primary')+btn('import',I('upload')+'导入备份','soft')}</div>
 
+ ${btn('history',I('clock',18)+'查看操作记录'+I('chevron-right',17),'plain wide')}
+ <h3>离线资源</h3>${note('从 iCloud 云盘选择「林克伴读-离线资源」ZIP 文件，无需解压。只导入图片、动画和音效等资源，不会替换计划和收藏。')}
+ <div class="actions pack-actions">${btn('pack',I('upload',18)+'导入离线资源','primary')+btn('retry',I('refresh-cw',17)+'<span>检查离线资源</span>','soft')}</div>
+ <p class="pack-message" role="status"></p><p class="cache-detail" role="status"></p>
  <h3>林克会怎样提醒我？</h3>${note('建议日算进今日目标，漏做会顺延。剩余次数和可用天数相等时，红色火焰提醒你每天都要做。')}
  <h3>怎么补记？</h3>${note('在周计划中长按今天或过去日期下的圆圈补记。每天每项只算一次。兴趣班的用时也会计入每日回顾。')}
- <h3>在 iPad 上离线使用</h3>${note('首次使用时保持联网，先保存作业功能，再下载图鉴和动画。')}
- <p class="cache-detail" role="status"></p>
- ${btn('retry',I('refresh-cw',17)+'<span>检查离线资源</span>','soft')}`)
+ `)
  updateOfflineControls()
 }
 
@@ -551,6 +616,12 @@ async function action(cmd){
  case 'import':return file.click()
 
  case 'retry':offline(true);return
+ case 'pack':{
+  const picker=$('#media-file')
+  if(!picker)return notice('应用正在更新，请关闭后重新打开再导入。')
+  return picker.click()
+ }
+ case 'history':return historyView(v||'all',d||0)
  case 'sound':await saveFamily(snapshot,snapshot,!sound);sound=!sound;playSound();return settings()
  case 'close':return close()
  case 'yes':return decision?.()
@@ -769,7 +840,9 @@ document.addEventListener('click',e=>{
  if(el&&!el.disabled)guard(()=>action(el.dataset.do))
 })
 // Network work is independent of guard(), which serializes edits to the family record.
+let packJob=false,packMessage=''
 const sw=navigator.serviceWorker
+const mediaPack={"bytes":59423739,"index":8625,"digest":"1eb43a9e43c41b0b854073b2ebcd1e9cd100f64d770951f82de29a69ff8624f2"}
 let offlineJob=null,cacheDetail='',cacheAction='检查离线资源',cacheBusy=false
 function cacheStatus(text,detail='',action='检查离线资源',busy=false){
  cacheText=text;cacheDetail=detail;cacheAction=action;cacheBusy=busy
@@ -779,7 +852,10 @@ function cacheStatus(text,detail='',action='检查离线资源',busy=false){
 function updateOfflineControls(){
  const retry=modal.querySelector('[data-do="retry"]')
  if(!retry)return
- retry.disabled=cacheBusy
+ const pack=modal.querySelector('[data-do="pack"]')
+ pack.disabled=!!packJob
+ modal.querySelector('.pack-message').textContent=packMessage
+ retry.disabled=cacheBusy||!!packJob
  retry.querySelector('span').textContent=cacheAction
  modal.querySelector('.cache-detail').textContent=cacheDetail
 }
@@ -866,7 +942,7 @@ async function syncResources(job,force){
  }
 }
 function offline(force=false){
- if(installation||offlineJob)return
+ if(installation||offlineJob||packJob)return
  const job=offlineJob={}
  cacheStatus('正在检查离线资源','可以关闭设置，继续使用。','检查中…',true)
  syncResources(job,force).catch(e=>{
@@ -877,9 +953,72 @@ function offline(force=false){
 }
 if(!installation){
  sw?.addEventListener('controllerchange',()=>{
-  if(!sw.controller||offlineJob&&(!offlineJob.worker||offlineJob.worker===sw.controller))return
+  if(packJob||!sw.controller||offlineJob&&(!offlineJob.worker||offlineJob.worker===sw.controller))return
   offlineJob=null;offline()
  })
  window.addEventListener('online',()=>offline())
 }
+
+// The ZIP comment is an authenticated byte-range index from tools/media_pack.py.
+// Never extract archive paths or executable files. Read one verified asset at
+// a time so Files can hand us a large iCloud download without a large heap.
+async function mediaHash(buffer){
+ const digest=await crypto.subtle.digest('SHA-256',buffer)
+ return Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('')
+}
+async function importPack(file){
+ if(!file||packJob)return
+ packJob=true
+ packMessage='正在核对离线资源包…'
+ updateOfflineControls()
+ let started=false
+ const wrong='请选择完整的「林克伴读-离线资源」ZIP 原文件。'
+ const damaged='文件不完整，请在 iCloud 云盘重新下载后导入。'
+ const read=(start,end)=>bounded(file.slice(start,end).arrayBuffer(),45000)
+ try{
+  assert(file.size===mediaPack.bytes,wrong)
+  const index=await read(file.size-mediaPack.index,file.size)
+  assert(await mediaHash(index)===mediaPack.digest,wrong)
+  const entries=JSON.parse(new TextDecoder().decode(index))
+  const worker=await connect(false)
+  const {version,root,media}=await ask(worker,'pack')
+  assert(entries.length===media.length&&entries.every(([name])=>media.includes(name)),wrong)
+  const cache=await caches.open(version)
+  offlineJob=null;started=true
+  const types={mp4:'video/mp4',webp:'image/webp',png:'image/png',wav:'audio/wav',webmanifest:'application/manifest+json'}
+  for(const [i,[name,offset,size,hash]] of entries.entries()){
+   if(sw.controller&&sw.controller!==worker)throw Error('worker')
+   packMessage='正在导入 '+(i+1)+' / '+entries.length
+   cacheStatus('正在导入离线资源','请保持应用打开，可以关闭设置。','导入中…',true)
+   const data=await read(offset,offset+size)
+   assert(await mediaHash(data)===hash,damaged)
+   const url=new URL(name,root).href
+   const old=await bounded(cache.match(url),8000)
+   if(old&&await mediaHash(await old.arrayBuffer())===hash)continue
+   await bounded(cache.put(url,new Response(data,{headers:{'Content-Type':types[name.split('.').pop()]}})),15000)
+  }
+  const check=await ask(worker,'inspect')
+  assert(!check.missing.length,'还有资源未保存，请检查设备剩余空间后重试。')
+  packMessage='已导入并校验 '+entries.length+' 个资源。'
+  cacheStatus('离线可用','作业、图鉴和全部动画已保存在这台设备上。')
+  loadChime()
+  document.querySelectorAll('img').forEach(img=>{if(!img.naturalWidth)img.src=img.src})
+  if(activeDialog!=='settings')notice('离线资源已导入')
+ }catch(e){
+  const space=e.name==='QuotaExceededError'||e.message==='space'
+  packMessage=space?'存储空间不足，请腾出空间后重试。':e.message==='worker'?'应用刚刚更新，请关闭后重新打开再导入。':
+   [wrong,damaged].includes(e.message)?e.message:'导入未完成。请确认 ZIP 已下载到本机，重新打开应用再试。'
+  if(started)cacheStatus('离线资源待检查','已验证的资源会保留，可以重新导入。')
+  if(activeDialog!=='settings')notice(packMessage)
+ }finally{
+  packJob=false
+  updateOfflineControls()
+ }
+}
+document.addEventListener('change',e=>{
+ if(e.target.id!=='media-file')return
+ const input=e.target.files[0]
+ e.target.value=''
+ void importPack(input)
+})
 refresh();offline()
