@@ -191,22 +191,24 @@ export function weekOverview(list,todayIndex){
 export const weekTimes=(list,todayIndex)=>weekOverview(list,todayIndex).times
 export const minutes=(p,k,d)=>sum((p.weeks[k]||[]).filter(l=>l.done.includes(d)),l=>actual(l,d))+sum(sessions(p,k,d).filter(c=>c.attended.includes(k)),c=>c.end-c.start)
 const overlaps=(a,b)=>a.day===b.day&&a.start<b.end&&b.start<a.end
-export function conflicts(a,b){
+// Locate the actual collision, including single-week moves and renames.
+// The common case needs one comparison, even for an open-ended series.
+function conflictWeek(a,b,onlyWeek){
+ const hits=w=>occurs(a,w)&&occurs(b,w)&&overlaps(sessionAt(a,w),sessionAt(b,w))
+ if(onlyWeek)return hits(onlyWeek)?onlyWeek:null
  const first=a.first>b.first?a.first:b.first
  const last=!a.last?b.last:!b.last?a.last:a.last<b.last?a.last:b.last
- if(last&&first>last)return false
- // Check exceptional weeks even when the regular time slots do not overlap.
+ if(last&&first>last)return null
+ if(overlaps(a,b)){
+  for(let w=first;!last||w<=last;w=add(w,7)){
+   if(hits(w))return w
+  }
+  return null
+ }
  const changes=new Set([...Object.keys(a.overrides||{}),...Object.keys(b.overrides||{})])
- for(const w of changes){
-  if(occurs(a,w)&&occurs(b,w)&&overlaps(sessionAt(a,w),sessionAt(b,w)))return true
- }
- if(!overlaps(a,b))return false
- // Beyond the finite set of exceptions the first shared week conflicts.
- for(let w=first;!last||w<=last;w=add(w,7)){
-  if(!changes.has(w)&&occurs(a,w)&&occurs(b,w))return true
- }
- return false
+ return [...changes].sort().find(hits)||null
 }
+export const conflicts=(a,b)=>!!conflictWeek(a,b)
 const validDay=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d$/.test(s)&&Number.isFinite(stamp(s))&&add(s,0)===s
 export function courseSpan(first,from,until,day){
  assert(validDay(from),'请选择起始日期。')
@@ -223,9 +225,17 @@ function slotFields(s){
  assert(int(day,0,6)&&int(start,0,1438)&&int(end,start+1,1439),'结束时间要晚于开始时间，且在同一天。')
  return {title:title.trim(),day,start,end,subject,icon}
 }
-function ensureFree(list,c){
- const clash=list.find(o=>o.id!==c.id&&conflicts(o,c))
- assert(!clash,'上课时间与「'+clash?.title+'」重叠，请调整日期或时间。')
+function ensureFree(list,c,onlyWeek){
+ let first=null,clash
+ for(const other of list){
+  if(other.id===c.id)continue
+  const w=conflictWeek(other,c,onlyWeek)
+  if(w&&(!first||w<first)){first=w;clash=sessionAt(other,w)}
+ }
+ if(!clash)return
+ const time=n=>pad(Math.floor(n/60))+':'+pad(n%60)
+ const when=add(first,clash.day)+' '+time(clash.start)+'–'+time(clash.end)
+ throw Error('上课时间与「'+clash.title+'」重叠（'+when+'），请调整日期或时间。')
 }
 // A one-week adjustment stays on the same series ID, including attendance.
 // Only an explicit confirmation can remove attendance when cancelling or
@@ -249,7 +259,7 @@ export function changeSession(p,k,id,action,slot,{today=localDay(),revoke=false}
   assert(revoke,'请先确认撤回这节课的出勤。')
   c.attended=c.attended.filter(w=>w!==k)
  }
- ensureFree(p.clubs,c)
+ ensureFree(p.clubs,c,k)
  p.clubs[i]=c
  return sessionAt(c,k)
 }
@@ -258,6 +268,69 @@ function trimWeeks(c){
  for(const key of ['exceptions','attended','paused'])if(c[key])c[key]=c[key].filter(within)
  if(c.overrides)for(const w of Object.keys(c.overrides))if(!within(w))delete c.overrides[w]
  return c
+}
+// Before 1.3.4 "this week and later" produced two unrelated IDs. Only
+// reconnect an unambiguous split corroborated by the saved edit log.
+// Never deduce identity from overlapping times or a shared title alone.
+function legacySplit(old,next,history){
+ if(!old.last||!next.from||old.last>=next.first||old.until!==add(old.last,6))return false
+ const boundary=add(old.last,7)
+ if(next.from<boundary||old.day!==next.day||!next.repeat)return false
+ return history.some(e=>e.kind==='edit'&&e.week&&e.date===boundary&&
+  e.details.includes('起始日期：'+(old.from||old.first)+' → '+next.from)&&
+  (old.title===next.title?e.name===old.title&&!e.details.some(d=>d.startsWith('课程：')):e.details.includes('课程：'+old.title+' → '+next.title)))
+}
+function linkSeries(list,prev,history){
+ if(prev.seriesId)return
+ const linked=new Set([prev])
+ if(history?.length){
+  // Follow a chain of renames in either direction, stopping at any
+  // ambiguous boundary. Set iteration includes newly discovered segments.
+  const legacy=list.filter(c=>!c.seriesId)
+  const before=c=>legacy.filter(old=>legacySplit(old,c,history))
+  const after=c=>legacy.filter(next=>legacySplit(c,next,history))
+  for(const part of linked){
+   const left=before(part),right=after(part)
+   if(left.length===1&&after(left[0]).length===1)linked.add(left[0])
+   if(right.length===1&&before(right[0]).length===1)linked.add(right[0])
+  }
+ }
+ for(const part of linked)part.seriesId=prev.id
+}
+// Keep only explicit week-specific edits. Older backups store the full
+// slot even for a title-only override. Such a rename must not pin the time.
+function inheritWeeks(next,part){
+ const within=w=>w>=next.first&&(!next.last||w<=next.last)
+ for(const field of ['exceptions','paused']){
+  for(const w of part[field]||[])if(within(w)&&!next[field].includes(w))next[field].push(w)
+ }
+ for(const [w,s] of Object.entries(part.overrides||{})){
+  if(!within(w)||part.attended.includes(w))continue
+  const slot=slotFields(next)
+  for(const key of ['title','subject','icon','day'])if(s[key]!==part[key])slot[key]=s[key]
+  if(s.start!==part.start||s.end!==part.end){slot.start=s.start;slot.end=s.end}
+  if(Object.keys(slot).some(key=>slot[key]!==next[key]))next.overrides[w]=slot
+ }
+ for(const w of part.attended)if(within(w)){
+  next.attended.push(w)
+  next.overrides[w]=slotFields(sessionAt(part,w))
+ }
+}
+// A later edit can extend into an earlier segment. Replace only the
+// intersecting weeks, keeping the untouched ends and attendance intact.
+function absorbSegments(list,next){
+ for(const part of [...list]){
+  if(part.seriesId!==next.seriesId||part.last&&part.last<next.first||next.last&&part.first>next.last)continue
+  inheritWeeks(next,part)
+  list.splice(list.indexOf(part),1)
+  if(part.first<next.first){
+   list.push(trimWeeks({...structuredClone(part),last:add(next.first,-7),until:add(next.first,-1)}))
+  }
+  if(next.last&&(!part.last||part.last>next.last)){
+   const first=add(next.last,7)
+   list.push(trimWeeks({...part,id:uid(),first,from:first}))
+  }
+ }
 }
 export function schedule(p,k,id,slots,future,options={}){
  const list=structuredClone(p.clubs),prev=list.find(c=>c.id===id)
@@ -279,6 +352,7 @@ export function schedule(p,k,id,slots,future,options={}){
    p.clubs=list
    return k
   }
+  if(future&&slots.length)linkSeries(list,prev,p.activity)
   list.splice(list.indexOf(prev),1)
   if(!whole&&prev.first<k){
    list.push(trimWeeks({...structuredClone(prev),id:uid(),last:add(k,-7),until:add(k,-1)}))
@@ -292,20 +366,16 @@ export function schedule(p,k,id,slots,future,options={}){
  if(prev&&added.length){
   const next=added.find(c=>c.day===prev.day)||added[0]
   next.id=prev.id
-  const affected=w=>whole||w>=k
-  next.exceptions=prev.exceptions.filter(affected)
-  next.paused=(prev.paused||[]).filter(affected)
-  next.overrides=Object.fromEntries(Object.entries(prev.overrides||{}).filter(([w])=>affected(w)))
-  trimWeeks(next)
-  for(const w of prev.attended.filter(affected)){
+  next.seriesId=prev.seriesId
+  next.paused=[]
+  next.overrides={}
+  inheritWeeks(next,prev)
+  absorbSegments(list,next)
+  for(const w of prev.attended){
+   if((!whole&&w<k)||next.attended.includes(w))continue
+   // An attended session outside a shortened term remains visible.
    const actual=slotFields(sessionAt(prev,w))
-   if(occurs(next,w)){
-    next.attended.push(w)
-    next.overrides[w]=actual
-   }else{
-    // Retain the actual session even if a shorter term no longer includes it.
-    list.push({...actual,id:uid(),first:w,last:w,attended:[w],exceptions:[]})
-   }
+   list.push({...actual,id:uid(),seriesId:next.seriesId,first:w,last:w,attended:[w],exceptions:[]})
   }
  }
  for(const c of added){ensureFree(list,c);list.push(c)}
@@ -437,6 +507,7 @@ export function validate(p){
  for(const c of p.clubs){
   assert(id(c.id)&&validSlot(c)&&date(c.first)&&(!c.last||date(c.last))&&unique(c.exceptions,date)&&unique(c.attended,date))
   assert((!c.from||validDay(c.from))&&(!c.until||validDay(c.until))&&(c.repeat===undefined||typeof c.repeat==='boolean'))
+  if(c.seriesId!==undefined)assert(str(c.seriesId,80)&&/^[\w-]+$/.test(c.seriesId))
   if(c.paused!==undefined)assert(unique(c.paused,w=>date(w)&&!c.attended.includes(w)))
   if(c.overrides!==undefined)assert(c.overrides&&typeof c.overrides==='object'&&!Array.isArray(c.overrides)
    &&Object.entries(c.overrides).every(([w,s])=>date(w)&&validSlot(s)&&Object.keys(s).every(key=>['title','day','start','end','subject','icon'].includes(key))))

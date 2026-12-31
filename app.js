@@ -675,7 +675,7 @@ function historyView(filter,page){
 }
 function settings(){
 
- show('settings','林克伴读 · 1.3.3',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
+ show('settings','林克伴读 · 1.3.4',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
  <h3>计划和收藏</h3>${note(''+(standalone?'本机独立存储 · 记录保存在主屏幕 App 内，与 Safari 网页分开。换机或移除 App 前请手动导出。':'当前是浏览器测试环境。清除浏览器数据会删除这里的记录，请在 iPad 主屏幕 App 里正式使用。')+'')}
  <div class="actions">${btn('export',I('download')+'导出备份','primary')+btn('import',I('upload')+'导入备份','soft')}</div>
 
