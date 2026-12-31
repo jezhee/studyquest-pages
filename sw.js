@@ -2,7 +2,7 @@
 // short, resumable jobs so iPadOS can suspend the worker between files.
 const root=self.registration.scope
 const prefix='studyquest@'+root+':'
-const release='1.3.1',version=prefix+release
+const release='1.3.2',version=prefix+release
 const core=['index.html','app.js','storage.js','planner.js','catalog.js','style.css']
 const media=['app.webmanifest','Shard.wav','art/Reader.webp',...[180,192,512].map(n=>'art/'+n+'.png'),
  ...Array.from({length:10},(_,n)=>'art/Atlas'+n+'.webp'),
@@ -11,14 +11,15 @@ const media=['app.webmanifest','Shard.wav','art/Reader.webp',...[180,192,512].ma
 const paths=[...core,...media],urls=paths.map(path=>new URL(path,root).href)
 // 1.3.1 changed only eight movies. Never reuse their target-board versions.
 const skyMovies=new Set([7,16,23,25,26,27,28,29].map(id=>new URL('motion/'+id+'.mp4',root).href))
-const prior=[prefix+'1.3.0',prefix+'1.2.6',prefix+'1.2.5',prefix+'1.2.4',prefix+'1.2.3',prefix+'1.2.2',prefix+'1.2.1',prefix+'1.2.0',prefix+'1.1.4',prefix+'1.1.3',prefix+'1.1.2',prefix+'1.1.1']
-if(new URL(root).hostname==='127.0.0.1')prior.push('studyquest-1.3.0','studyquest-1.2.6','studyquest-1.2.5','studyquest-1.2.4','studyquest-1.2.3','studyquest-1.2.2','studyquest-1.2.1','studyquest-1.2.0','studyquest-1.1.4','studyquest-1.1.3','studyquest-1.1.2','studyquest-1.1.1')
+const legacyMedia=[prefix+'1.3.0',prefix+'1.2.6',prefix+'1.2.5',prefix+'1.2.4',prefix+'1.2.3',prefix+'1.2.2',prefix+'1.2.1',prefix+'1.2.0',prefix+'1.1.4',prefix+'1.1.3',prefix+'1.1.2',prefix+'1.1.1']
+if(new URL(root).hostname==='127.0.0.1')legacyMedia.push('studyquest-1.3.0','studyquest-1.2.6','studyquest-1.2.5','studyquest-1.2.4','studyquest-1.2.3','studyquest-1.2.2','studyquest-1.2.1','studyquest-1.2.0','studyquest-1.1.4','studyquest-1.1.3','studyquest-1.1.2','studyquest-1.1.1')
+const beforeSky=new Set(legacyMedia)
+const prior=[prefix+'1.3.1',...legacyMedia]
 const pending=new Map()
 async function previous(){
  const names=await caches.keys()
  return prior.filter(name=>names.includes(name))
 }
-const beforeSky=new Set(prior)
 async function oldMedia(url){
  for(const name of await previous()){
   if(skyMovies.has(url)&&beforeSky.has(name))continue

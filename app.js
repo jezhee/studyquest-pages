@@ -373,16 +373,16 @@ function weekHeader(){
  <div class="week-action">${action}</div></div>`
 }
 const weekMarks={
- due:{label:'计划待做',style:'suggested'},
+ due:{label:'计划日',style:'suggested'},
  planned:{label:'计划内完成',style:'checked',icon:'check'},
- extra:{label:'额外完成',style:'checked extra',icon:'star'},
- missed:{label:'逾期未完成',style:'missed',icon:'x'},
+ extra:{label:'计划外完成',style:'checked extra',icon:'star'},
+ missed:{label:'计划内未完成',style:'missed',icon:'x'},
  free:{label:'自由安排',style:''}
 }
 function weekCell(task,d,date,state){
  const {label,style,icon}=weekMarks[state],done=task.done.includes(d)
  const disabled=date>today||!done&&!left(task)
- const hint=disabled?'':done?'，长按撤回':'，长按完成'
+ const hint=state==='due'&&!left(task)?'，本周已达标':disabled?'':done?'，长按撤回':'，长按完成'
  const control=btn('mark:'+task.id+':'+d,(icon?I(icon,18):'')+holdRing,'cell hold '+style,
   task.name+' 周'+daytext(date)+' '+label+hint,disabled)
  return `<td class="${date===today?'today':''}">${control}</td>`
@@ -422,7 +422,7 @@ function edit(l){
  <h3>任务类型</h3>${choices('type',Object.entries(kinds),v.typeCode)}${subjectChoices(l)}
  <h3>每周几次</h3>${choices('goal',Array.from({length:7},(_,i)=>[i+1,i+1]),v.goal,false,'',Array.from({length:v.done.length},(_,i)=>i))}
  <h3>建议哪几天做</h3>${dates(v.suggested)}
- ${note('可多选或留空。建议日计入当天目标，漏做自动顺延。')}
+ ${note('可多选或留空。周表按建议日标记，每周 7 次默认每天。漏做会在首页顺延提醒。')}
  ${field('minutes','每次用时（分钟，0 表示不限时）',v.minutes,'number','min="0" max="300" inputmode="numeric"')}
  ${l?btn('delete',I('trash-2',17)+'删除任务','plain red'):''}`,'','保存')
  suggestOnInput(l)
@@ -675,7 +675,7 @@ function historyView(filter,page){
 }
 function settings(){
 
- show('settings','林克伴读 · 1.3.1',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
+ show('settings','林克伴读 · 1.3.2',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
  <h3>计划和收藏</h3>${note(''+(standalone?'本机独立存储 · 记录保存在主屏幕 App 内，与 Safari 网页分开。换机或移除 App 前请手动导出。':'当前是浏览器测试环境。清除浏览器数据会删除这里的记录，请在 iPad 主屏幕 App 里正式使用。')+'')}
  <div class="actions">${btn('export',I('download')+'导出备份','primary')+btn('import',I('upload')+'导入备份','soft')}</div>
 

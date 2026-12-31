@@ -155,19 +155,18 @@ export const sessions=(p,k,d,includePaused=false)=>p.clubs
  .map(c=>sessionAt(c,k)).filter(c=>d==null||c.day===d)
  .sort((a,b)=>a.day-b.day||a.start-b.start)
 export const actual=(l,d)=>l.logs?.[d]?.minutes??l.minutes
-// Recreate each day's targets from earlier check-ins. For future dates,
-// assume today's and subsequent targets are met to avoid projecting the
-// same missed assignment on every remaining day.
+// Weekly adherence compares check-ins with the saved schedule. The home
+// agenda also suggests make-ups and deadline reminders, which do not
+// create new planned days. Seven check-ins require all seven dates.
+const scheduledDay=(task,d)=>task.goal===7||task.suggested.includes(d)
 export function weekOverview(list,todayIndex){
  const states=new Map()
  const days=Array.from({length:7},()=>({actual:0,planned:0,estimated:false}))
  for(const task of list){
-  const forecast={...task,done:[...task.done]},cells=[]
+  const cells=[]
   states.set(task.id,cells)
   for(let d=0;d<7;d++){
-   const row=days[d],done=task.done.includes(d),planned=target(forecast,d)
-   // A later make-up cannot erase the original missed day. Rechecking
-   // that exact day, however, rebuilds all subsequent carry-over targets.
+   const row=days[d],done=task.done.includes(d),planned=scheduledDay(task,d)
    if(done)cells.push(planned?'planned':'extra')
    else if(planned)cells.push(d<todayIndex?'missed':'due')
    else cells.push('free')
@@ -175,9 +174,7 @@ export function weekOverview(list,todayIndex){
     row.actual+=actual(task,d)
     if(task.minutes&&!task.logs?.[d]?.minutes)row.estimated=true
    }
-   if(!planned)continue
-   row.planned+=task.minutes
-   if(!done&&d>=todayIndex)forecast.done.push(d)
+   if(planned)row.planned+=task.minutes
   }
  }
  return {times:days,states}
