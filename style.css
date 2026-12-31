@@ -253,3 +253,8 @@ video.ready{opacity:1}
 .install li{position:relative;counter-increment:step;margin:20px 0;padding-left:44px}
 .install li:before{content:counter(step);position:absolute;left:0;top:0;width:30px;height:30px;border-radius:50%;color:#08765e;background:#e0f5e8;display:grid;place-items:center;font-weight:bold}
 .install b{color:var(--green)}
+
+.cache-detail{font-size:15px;line-height:1.6;color:var(--muted);margin:8px 0 14px}
+.cache-detail:empty{display:none}
+.settinghead>div{min-width:0}
+.settinghead>button{flex-shrink:0}

@@ -124,7 +124,7 @@ function render(){
   const old=localStorage.getItem(legacyKey)
   app.innerHTML=`<div class="welcome"><div class="start"><div class="hero"><div><div class="eyebrow">${I('gem')} 海拉鲁学习手册</div><h1>林克伴读</h1><p>一起读书，收集冒险的碎片。</p></div>${reader}</div>
   <div class="intro install"><h2>把林克带到主屏幕</h2>
-  <ol><li>在 Safari 中点 <b>分享</b>，再点 <b>查看更多</b>。</li><li>选择 <b>添加到主屏幕</b>，开启 <b>作为网页 App 打开</b>，点 <b>添加</b>。</li><li>从主屏幕图标打开，等到显示 <b>离线可用</b> 后再创建计划或导入备份。</li></ol>
+  <ol><li>在 Safari 中点 <b>分享</b>，再点 <b>查看更多</b>。</li><li>选择 <b>添加到主屏幕</b>，开启 <b>作为网页 App 打开</b>，点 <b>添加</b>。</li><li>从主屏幕图标打开，即可创建计划或导入备份。图片和动画会在后台下载。</li></ol>
   <p class="muted">这里是安装页。计划、打卡与收藏只保存在主屏幕 App 内，与 Safari 的网页记录分开。</p>
   ${old?btn('export','导出原网页记录','primary wide'):''}</div></div></div>`
   snapshot=old;return
@@ -305,14 +305,16 @@ file.onchange=async()=>{
 }
 function settings(){
 
- show('settings','林克伴读 · 1.1.2',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
+ show('settings','林克伴读 · 1.1.3',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
  <h3>计划和收藏</h3>${note(''+(standalone?'本机独立存储 · 记录保存在主屏幕 App 内，与 Safari 网页分开。换机或移除 App 前请手动导出。':'当前是浏览器测试环境。清除浏览器数据会删除这里的记录，请在 iPad 主屏幕 App 里正式使用。')+'')}
  <div class="actions">${btn('export',I('download')+'导出备份','primary')+btn('import',I('upload')+'导入备份','soft')}</div>
 
  <h3>林克会怎样提醒我？</h3>${note('建议日算进今日目标，漏做会顺延。剩余次数和可用天数相等时，红色火焰提醒你每天都要做。')}
  <h3>怎么补记？</h3>${note('周计划里点任务名可以编辑，点今天或过去日期下的圆圈补记。每天每项只算一次。兴趣班的用时也会计入每日回顾。')}
- <h3>在 iPad 上离线使用</h3>${note('在 Safari 点分享，添加到主屏幕。第一次从图标打开时保持联网，等到显示“离线可用”，再导入备份。')}
- ${btn('retry',I('refresh-cw',17)+'检查离线资源','soft')}`)
+ <h3>在 iPad 上离线使用</h3>${note('首次使用时保持联网，先保存作业功能，再下载图鉴和动画。')}
+ <p class="cache-detail" role="status"></p>
+ ${btn('retry',I('refresh-cw',17)+'<span>检查离线资源</span>','soft')}`)
+ updateOfflineControls()
 }
 
 const colors=['#36e2ae','#62bcff','#c08bff','#ffbd32']
@@ -439,7 +441,7 @@ async function action(cmd){
  case 'export':return download(snapshot,'林克伴读-'+today)
  case 'import':return file.click()
 
- case 'retry':return offline(true)
+ case 'retry':offline(true);return
  case 'sound':await saveFamily(snapshot,snapshot,!sound);sound=!sound;playSound();return settings()
  case 'close':return close()
  case 'yes':return decision?.()
@@ -464,7 +466,7 @@ async function action(cmd){
  case 'album':rank=-1;previous=false;return album()
  case 'filter':rank=+v;return album()
  case 'previous':previous=!previous;return album()
- case 'item':return theater(byId.get(+v))
+ case 'item':void theater(byId.get(+v)).catch(e=>notice(e.message));return
  case 'back':return album(true)
  case 'pause':case 'replay':{const video=$('video');if(a==='replay')video.currentTime=0
   if(a==='pause'&&!video.paused)video.pause();else video.play().catch(()=>notice('请稍后重试。'));return}
@@ -483,22 +485,118 @@ document.addEventListener('click',e=>{
  const el=e.target.closest('[data-do]')
  if(el&&!el.disabled)guard(()=>action(el.dataset.do))
 })
-function cacheStatus(s){
- cacheText=s;document.querySelectorAll('.offline').forEach(el=>el.textContent=s)
+// Network work is independent of guard(), which serializes edits to the family record.
+const sw=navigator.serviceWorker
+let offlineJob=null,cacheDetail='',cacheAction='检查离线资源',cacheBusy=false
+function cacheStatus(text,detail='',action='检查离线资源',busy=false){
+ cacheText=text;cacheDetail=detail;cacheAction=action;cacheBusy=busy
+ document.querySelectorAll('.offline').forEach(el=>el.textContent=text)
+ updateOfflineControls()
 }
-async function offline(force=false){
- if(installation)return
+function updateOfflineControls(){
+ const retry=modal.querySelector('[data-do="retry"]')
+ if(!retry)return
+ retry.disabled=cacheBusy
+ retry.querySelector('span').textContent=cacheAction
+ modal.querySelector('.cache-detail').textContent=cacheDetail
+}
+function bounded(promise,ms){
+ let timer
+ return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('timeout')),ms)})]).finally(()=>clearTimeout(timer))
+}
+async function ask(worker,data,timeout=6000){
+ const channel=new MessageChannel()
  try{
-  if(!navigator.serviceWorker)throw Error()
-  cacheStatus('正在准备离线资源')
-  const reg=await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'})
-  if(force)await reg.update()
-  const active=await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(reject,120000))])
-  const ch=new MessageChannel()
-  ch.port1.onmessage=e=>cacheStatus(e.data?'离线可用':'离线资源不完整，请联网重试')
-  active.active.postMessage('verify',[ch.port2])
- }catch{cacheStatus('离线准备失败，请联网重试')}
+  const reply=await bounded(new Promise((resolve,reject)=>{
+   channel.port1.onmessage=e=>resolve(e.data)
+   channel.port1.onmessageerror=()=>reject(Error('response'))
+   worker.postMessage(data,[channel.port2])
+  }),timeout)
+  if(reply?.error)throw Error(reply.error)
+  return reply
+ }finally{channel.port1.close()}
 }
-navigator.serviceWorker?.addEventListener('controllerchange',()=>offline())
-window.addEventListener('online',()=>offline())
-refresh();if(!installation)offline()
+async function connect(force){
+ if(!sw)throw Error('unsupported')
+ // An already-installed worker can serve the planner even with no connection.
+ if(sw.controller){
+  if(force)sw.getRegistration('./').then(reg=>reg?.update()).catch(()=>{})
+  return sw.controller
+ }
+ const reg=await bounded(sw.register('./sw.js',{scope:'./',updateViaCache:'none'}),15000)
+ if(reg.active?.state==='activated')return reg.active
+ const installing=reg.installing||reg.waiting
+ const ready=sw.ready.then(r=>r.active)
+ if(!installing)return bounded(ready,30000)
+ let fail
+ const failed=new Promise((_,reject)=>{fail=()=>{if(installing.state==='redundant')reject(Error('install'))}})
+ installing.addEventListener('statechange',fail)
+ try{fail();return await bounded(Promise.race([ready,failed]),65000)}
+ finally{installing.removeEventListener('statechange',fail)}
+}
+async function syncResources(job,force){
+ const worker=await connect(force)
+ job.worker=worker
+ if(offlineJob!==job)return
+ const plan=await ask(worker,'inspect')
+ if(offlineJob!==job)return
+ const {core,total,missing}=plan
+ let count=total-missing.length,space=false,streak=0
+ const current=()=>offlineJob===job
+ const progress=()=>cacheStatus('作业可离线 · '+count+'/'+total,'正在保存图片、音效和动画。可以关闭设置，继续使用。','正在下载…',true)
+ const save=async i=>{
+  try{
+   await ask(worker,{store:i},22000)
+   count++;streak=0
+   return true
+  }catch(e){if(e.message==='space')space=true;streak++;return false}
+ }
+ // Repair any missing core file first. Never label an incomplete planner as ready.
+ for(const i of missing.filter(i=>i<core)){
+  if(!current())return
+  if(!await save(i))throw Error(space?'space':'core')
+ }
+ const queue=missing.filter(i=>i>=core),retry=[]
+ if(queue.length)progress()
+ async function drain(files,again){
+  while(current()&&files.length&&!space&&streak<5){
+   const i=files.shift()
+   if(await save(i)){if(current())progress()}
+   else if(again)retry.push(i)
+  }
+ }
+ const run=(files,again)=>Promise.all([drain(files,again),drain(files,again)])
+ await run(queue,true)
+ if(current()&&retry.length&&!space&&streak<5){
+  await new Promise(resolve=>setTimeout(resolve,750))
+  await run(retry,false)
+ }
+ if(!current())return
+ const check=missing.length?await ask(worker,'inspect'):plan
+ if(!current())return
+ if(!check.missing.length){
+  cacheStatus('离线可用','作业、图鉴和全部动画已保存在这台设备上。')
+ }else{
+  if(check.missing.some(i=>i<core))throw Error('core')
+  const n=check.missing.length
+  cacheStatus('作业可离线 · 还差 '+n+' 个资源',space?'设备存储空间不足。请腾出空间后继续。':'部分图片或动画暂时无法下载。已保存的内容会保留。','继续下载（'+n+'）')
+ }
+}
+function offline(force=false){
+ if(installation||offlineJob)return
+ const job=offlineJob={}
+ cacheStatus('正在检查离线资源','可以关闭设置，继续使用。','检查中…',true)
+ syncResources(job,force).catch(e=>{
+  if(offlineJob!==job)return
+  const detail=e.message==='space'?'设备存储空间不足。请腾出空间后重试。':'请检查网络后重试。下载不会修改计划、打卡或收藏。'
+  cacheStatus('离线资源待检查',detail,'重新检查')
+ }).finally(()=>{if(offlineJob===job)offlineJob=null})
+}
+if(!installation){
+ sw?.addEventListener('controllerchange',()=>{
+  if(!sw.controller||offlineJob&&(!offlineJob.worker||offlineJob.worker===sw.controller))return
+  offlineJob=null;offline()
+ })
+ window.addEventListener('online',()=>offline())
+}
+refresh();offline()
