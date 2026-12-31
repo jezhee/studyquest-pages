@@ -1,6 +1,6 @@
 import {loadFamily,saveFamily,watch,standalone,installation,legacyKey} from './storage.js'
 import {icons,items} from './catalog.js'
-import {subjects,subjectOf,suggestSubject,subjectMinutes,studyStats,statsRange,initialMinutes,ranks,families,kinds,limits,odds,costs,localDay,pad,add,diff,weekday,firstOf,uid,norm,template,blank,copyTo,left,backlog,roll,priority,sum,agenda,board,reorder,assert,toggle,sessions,actual,weekTimes,minutes,schedule,attend,marks,byId,prepare,exchange,validate,activity,edited} from './planner.js'
+import {subjects,subjectOf,suggestSubject,subjectMinutes,studyStats,statsRange,initialMinutes,ranks,families,kinds,limits,odds,costs,localDay,pad,add,diff,weekday,firstOf,uid,norm,template,blank,copyTo,left,backlog,roll,priority,sum,agenda,board,reorder,assert,toggle,sessions,actual,weekOverview,minutes,schedule,attend,marks,byId,prepare,exchange,validate,activity,edited} from './planner.js'
 const $=s=>document.querySelector(s), app=$('#app'),modal=$('#modal'),file=$('#import')
 const reduce=matchMedia('(prefers-reduced-motion: reduce)')
 const I=(name,size=21)=>`<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]||''}</svg>`
@@ -353,6 +353,21 @@ function weekHeader(){
  <div class="week-picker">${btn('prev',I('chevron-left'),'white','上一周')}<b aria-live="polite">${label}</b>${btn('next',I('chevron-right'),'white','下一周')}${k===current?'<span>本周</span>':btn('now','回本周','soft')}</div>
  <div class="week-action">${action}</div></div>`
 }
+const weekMarks={
+ due:{label:'计划待做',style:'suggested'},
+ planned:{label:'计划内完成',style:'checked',icon:'check'},
+ extra:{label:'额外完成',style:'checked extra',icon:'star'},
+ missed:{label:'逾期未完成',style:'missed',icon:'x'},
+ free:{label:'自由安排',style:''}
+}
+function weekCell(task,d,date,state){
+ const {label,style,icon}=weekMarks[state],done=task.done.includes(d)
+ const disabled=date>today||!done&&!left(task)
+ const hint=disabled?'':done?'，长按撤回':'，长按完成'
+ const control=btn('mark:'+task.id+':'+d,(icon?I(icon,18):'')+holdRing,'cell hold '+style,
+  task.name+' 周'+daytext(date)+' '+label+hint,disabled)
+ return `<td class="${date===today?'today':''}">${control}</td>`
+}
 function week(){
  const ls=list(),cs=sessions(p,k),head=weekHeader()
  const days=fn=>loop(7,d=>fn(d,add(k,d)))
@@ -363,14 +378,16 @@ function week(){
   return head+`${timeBySubject()}<div class="datepick">${days((d,date)=>btn('day:'+d,dayLabel(date),day===d?'primary':'white'))}</div><section><h2>${short(date)} · 已记录 ${minutes(p,k,day)} 分钟</h2>${courses.map(course).join('')}${logs.map(l=>`<article class="task review">${badge(l)}<div class="details"><b>${escape(l.name)}</b><small>${kinds[l.typeCode]} · ${duration(actual(l,day))}</small><p>${escape(summary(l.logs?.[day]))}</p></div>${hasLog(l.logs?.[day]?.type||l.typeCode)?btn('log:'+l.id+':'+day,I('square-pen')+'记录','soft'):''}${round(l.id,day,true,l.name)}</article>`).join('')||'<p class="muted">这一天还没有作业打卡。</p>'}</section>`
  }
  if(!ls.length)return head+empty()
- const times=weekTimes(ls,index()),a=agenda(ls,index())
+ const {times,states}=weekOverview(ls,index()),a=agenda(ls,index())
  return head+`<div class="tablewrap"><table aria-label="每周作业计划"><thead><tr class="week-dates"><th scope="col">任务 <span>已完成 ${a.completed}/${a.total} 次</span></th>${days((d,date)=>`<th scope="col" class="${date===today?'today':''}">${dayLabel(date)}</th>`)}</tr>
  <tr class="work-time"><th scope="row">实际 / 计划<small>（分钟）</small></th>${days((d,date)=>`<td class="${date===today?'today':''}"><b class="${times[d].estimated?'estimated':''}">${times[d].actual}</b><span> / ${times[d].planned}</span></td>`)}</tr></thead><tbody>
  ${board(ls).map(l=>`<tr data-lesson="${l.id}" class="${left(l)?'':'achieved'}"><td>${weeklyTask(l)}</td>
- ${days((d,date)=>{const done=l.done.includes(d),s=l.suggested.includes(d)
- return '<td class="'+(date===today?'today':'')+'">'+btn('mark:'+l.id+':'+d,(done?I('check',18):'')+holdRing,'cell hold '+(done?'checked':s?'suggested':''),l.name+' 周'+daytext(date)+(done?' 已完成':s?' 建议日':' 打卡'),date>today||!done&&!left(l))+'</td>'})}</tr>`).join('')}</tbody>
+ ${days((d,date)=>weekCell(l,d,date,states.get(l.id)[d]))}</tr>`).join('')}</tbody>
  </table></div>
- <div class="legend"><i class="cell suggested"></i>建议日<i class="cell checked">${I('check',14)}</i>已完成${times.some(t=>t.estimated)?'<span>≈ 表示部分任务按预计用时计算</span>':''}</div>`
+ <div class="legend">${['due','planned','extra','missed'].map(state=>{
+  const {label,style,icon}=weekMarks[state]
+  return `<div><i class="cell ${style}">${icon?I(icon,14):''}</i>${label}</div>`
+ }).join('')}${times.some(t=>t.estimated)?'<span>≈ 表示部分任务按预计用时计算</span>':''}</div>`
 }
 
 function choices(name,options,value,multi=false,cls='',disabled=[]){
@@ -539,7 +556,7 @@ function historyView(filter,page){
 }
 function settings(){
 
- show('settings','林克伴读 · 1.2.5',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
+ show('settings','林克伴读 · 1.2.6',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
  <h3>计划和收藏</h3>${note(''+(standalone?'本机独立存储 · 记录保存在主屏幕 App 内，与 Safari 网页分开。换机或移除 App 前请手动导出。':'当前是浏览器测试环境。清除浏览器数据会删除这里的记录，请在 iPad 主屏幕 App 里正式使用。')+'')}
  <div class="actions">${btn('export',I('download')+'导出备份','primary')+btn('import',I('upload')+'导入备份','soft')}</div>
 
@@ -735,8 +752,7 @@ async function action(cmd){
 }
 // A tap still edits the task. Only a horizontal swipe or a sustained press
 // can change progress. Leave scrolling and pinch zoom to the browser.
-const holdMs=550
-app.style.setProperty('--hold-ms',holdMs+'ms')
+const planHoldMs=850,otherHoldMs=550
 let gesture=null,blockTap=false
 // Keep the table's DOM order stable until release, so the original pointer
 // stays captured even when a row crosses several neighbours.
@@ -825,6 +841,8 @@ document.addEventListener('pointerdown',e=>{
   g.sort=true
   g.timer=setTimeout(()=>liftRow(g),420)
  }else if(hold){
+  const holdMs=el.classList.contains('cell')?planHoldMs:otherHoldMs
+  el.style.setProperty('--hold-ms',holdMs+'ms')
   el.setPointerCapture(g.id)
   el.classList.add('holding')
   g.timer=setTimeout(()=>{if(gesture===g)triggerGesture(g)},holdMs)

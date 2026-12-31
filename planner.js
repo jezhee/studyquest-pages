@@ -151,23 +151,31 @@ export const actual=(l,d)=>l.logs?.[d]?.minutes??l.minutes
 // Recreate each day's targets from earlier check-ins. For future dates,
 // assume today's and subsequent targets are met to avoid projecting the
 // same missed assignment on every remaining day.
-export function weekTimes(list,todayIndex){
+export function weekOverview(list,todayIndex){
+ const states=new Map()
  const days=Array.from({length:7},()=>({actual:0,planned:0,estimated:false}))
  for(const task of list){
-  const forecast={...task,done:[...task.done]}
+  const forecast={...task,done:[...task.done]},cells=[]
+  states.set(task.id,cells)
   for(let d=0;d<7;d++){
-   const row=days[d],done=task.done.includes(d)
+   const row=days[d],done=task.done.includes(d),planned=target(forecast,d)
+   // A later make-up cannot erase the original missed day. Rechecking
+   // that exact day, however, rebuilds all subsequent carry-over targets.
+   if(done)cells.push(planned?'planned':'extra')
+   else if(planned)cells.push(d<todayIndex?'missed':'due')
+   else cells.push('free')
    if(done){
     row.actual+=actual(task,d)
     if(task.minutes&&!task.logs?.[d]?.minutes)row.estimated=true
    }
-   if(!target(forecast,d))continue
+   if(!planned)continue
    row.planned+=task.minutes
    if(!done&&d>=todayIndex)forecast.done.push(d)
   }
  }
- return days
+ return {times:days,states}
 }
+export const weekTimes=(list,todayIndex)=>weekOverview(list,todayIndex).times
 export const minutes=(p,k,d)=>sum((p.weeks[k]||[]).filter(l=>l.done.includes(d)),l=>actual(l,d))+sum(sessions(p,k,d).filter(c=>c.attended.includes(k)),c=>c.end-c.start)
 export function conflicts(a,b){
  if(a.day!==b.day||a.start>=b.end||b.start>=a.end)return false

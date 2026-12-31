@@ -130,9 +130,14 @@ th.today{background:#dcf4e8}
 button.cell:after{content:'';position:absolute;inset:-9px}
 .cell.suggested{border:2px dashed #db9d25;background:#fff7dc;opacity:1}
 .cell.checked{background:#11966e;color:white;border:0}
+.cell.checked.extra{background:#426fce}
+.cell.extra>svg:first-child{fill:currentColor;stroke-width:1.6}
+.cell.missed{background:#fff0ee;border:1.5px solid #f2a59d;color:#c74c40;opacity:1}
+.cell.missed>svg:first-child,.cell.checked:not(.extra)>svg:first-child{stroke-width:2.8}
 .achieved{background:linear-gradient(110deg,#def6e9 30%,#b7efd4 46%,#e3fcef 52%,#def6e9 66%) 0 0/260% 100%;animation:sweep 6s linear infinite}
 @keyframes sweep{to{background-position:165% 0}}
 .legend{font-size:14px;color:var(--muted);margin:16px 0;flex-wrap:wrap}
+.legend>div{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .legend .cell{width:20px;height:20px}
 .clubgrid{gap:0 20px}
 .datepick{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin:20px 0}

@@ -2,7 +2,7 @@
 // short, resumable jobs so iPadOS can suspend the worker between files.
 const root=self.registration.scope
 const prefix='studyquest@'+root+':'
-const release='1.2.5',version=prefix+release
+const release='1.2.6',version=prefix+release
 const core=['index.html','app.js','storage.js','planner.js','catalog.js','style.css']
 const media=['app.webmanifest','Shard.wav','art/Reader.webp',...[180,192,512].map(n=>'art/'+n+'.png'),
  ...Array.from({length:10},(_,n)=>'art/Atlas'+n+'.webp'),
@@ -10,8 +10,8 @@ const media=['app.webmanifest','Shard.wav','art/Reader.webp',...[180,192,512].ma
  ...Array.from({length:40},(_,n)=>'motion/'+n+'.mp4')]
 const paths=[...core,...media],urls=paths.map(path=>new URL(path,root).href)
 // Only reuse media from releases with the same art, audio and videos.
-const prior=[prefix+'1.2.4',prefix+'1.2.3',prefix+'1.2.2',prefix+'1.2.1',prefix+'1.2.0',prefix+'1.1.4',prefix+'1.1.3',prefix+'1.1.2',prefix+'1.1.1']
-if(new URL(root).hostname==='127.0.0.1')prior.push('studyquest-1.2.4','studyquest-1.2.3','studyquest-1.2.2','studyquest-1.2.1','studyquest-1.2.0','studyquest-1.1.4','studyquest-1.1.3','studyquest-1.1.2','studyquest-1.1.1')
+const prior=[prefix+'1.2.5',prefix+'1.2.4',prefix+'1.2.3',prefix+'1.2.2',prefix+'1.2.1',prefix+'1.2.0',prefix+'1.1.4',prefix+'1.1.3',prefix+'1.1.2',prefix+'1.1.1']
+if(new URL(root).hostname==='127.0.0.1')prior.push('studyquest-1.2.5','studyquest-1.2.4','studyquest-1.2.3','studyquest-1.2.2','studyquest-1.2.1','studyquest-1.2.0','studyquest-1.1.4','studyquest-1.1.3','studyquest-1.1.2','studyquest-1.1.1')
 const pending=new Map()
 async function previous(){
  const names=await caches.keys()
