@@ -334,7 +334,7 @@ tbody.reordering{background:#e5f2eb}
  .subjects label>span,.subjects input:checked+span{flex-direction:column;gap:3px;font-size:14px;min-height:68px}
  .choices.subjects{gap:5px}
 }
-.pass-stamp{pointer-events:none;width:clamp(64px,6.4vw,78px);height:auto;color:#129467;transform:rotate(-12deg)}
+.pass-stamp{pointer-events:none;width:clamp(62px,6vw,73px);aspect-ratio:1;height:auto;color:#109365;transform:rotate(-12deg)}
 .pass-stamp text{font:italic 800 31px Georgia,"Times New Roman",serif;letter-spacing:-.7px}
 @media(max-width:380px){.pass-stamp{width:55px}}
 .stats{font-variant-numeric:tabular-nums}

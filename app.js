@@ -245,18 +245,20 @@ function home(){
  ${cs.length?`<section><h2>今日兴趣班<small>${cs.length} 节　·　共 ${sum(cs,c=>c.end-c.start)} 分钟</small></h2>${cs.map(course).join('')}</section>`:''}
  ${!ls.length?empty():''}${group('今日目标',a.due)}${group('今日已完成',a.checked)}${group('自由安排',a.flex)}`
 }
-const passStamp=`<svg class="pass-stamp" viewBox="0 0 94 58" aria-hidden="true">
- <rect x="3" y="5" width="88" height="48" rx="10" fill="#f1fdf7" stroke="currentColor" stroke-width="3"/>
- <rect x="7.5" y="9.5" width="79" height="39" rx="6" fill="none" stroke="currentColor" stroke-width="1.3"/>
- <text x="46" y="37" text-anchor="middle" fill="currentColor">pass</text>
- <path d="M11 19h2m58 24h3m-42-7h2m6-31h4m19 48h2M5 40l-3 1m84-16h2M18 10h2m45 22h1m-8-10h2" stroke="white" stroke-width="1.6" opacity=".85"/>
- <path d="M18 44h2m9-30h1m46 1h2M9 32h2m51 10h1" stroke="currentColor" stroke-width="1.6" opacity=".55"/>
+const passStamp=`<svg class="pass-stamp" viewBox="0 0 96 96" aria-hidden="true">
+ <circle cx="48" cy="48" r="44" fill="#f6fffa" stroke="currentColor" stroke-width="3.8"/>
+ <circle cx="48" cy="48" r="38" fill="none" stroke="currentColor" stroke-width="1.6"/>
+ <path fill="currentColor" d="m48 15 2.1 4.6 5 .6-3.7 3.5 1 5-4.4-2.5-4.4 2.5 1-5-3.7-3.5 5-.6Z"/>
+ <path stroke="currentColor" stroke-width="2.5" stroke-linecap="round" fill="none" d="M24 31q5-6 12-8m24 0q7 2 12 8M29 70h38"/>
+ <text x="47" y="55" text-anchor="middle" fill="currentColor">pass</text>
+ <g fill="currentColor"><circle cx="48" cy="77" r="2.6"/><circle cx="39" cy="77" r="1.5"/><circle cx="57" cy="77" r="1.5"/></g>
+ <path stroke="#fff" opacity=".8" stroke-width="1.8" d="M4 36h4m8-10 2 1m46-19 3 1m-33 80h3m28-9 2 2m18-39h2M29 49h2m21-10h2m13 13h1m-30 18h2"/>
 </svg>`
 function card(l,d){
  const state=priority(l,d),done=state===4,log=summary(l.logs?.[d])
- const hint=done?'今日已打卡':state===0?'从今天起每天都要做':state===1?'剩余天数不足，请调整目标':backlog(l,d)?'顺延到今天':state===2?'建议今天做':'本周还差 '+left(l)+' 次'
+ const hint=done?'':state===0?'从今天起每天都要做':state===1?'剩余天数不足，请调整目标':backlog(l,d)?'顺延到今天':state===2?'建议今天做':'本周还差 '+left(l)+' 次'
  return `<div class="swipe-task${done?' is-done':''}"><div class="swipe-under" aria-hidden="true">${I(done?'rotate-ccw':'check',28)}</div>
- <article class="task s${state}"><div class="grow">${btn('edit:'+l.id,badge(l)+`<span class="details"><b>${escape(l.name)}</b><small>${kinds[l.typeCode]} · ${duration(actual(l,d))} · 本周 ${l.done.length}/${l.goal} 次</small><strong>${state===0?I('flame',16):''}${hint}</strong></span>`,'taskinfo','编辑'+l.name)}
+ <article class="task s${state}"><div class="grow">${btn('edit:'+l.id,badge(l)+`<span class="details"><b>${escape(l.name)}</b><small>${kinds[l.typeCode]} · ${duration(actual(l,d))} · 本周 ${l.done.length}/${l.goal} 次</small>${hint?`<strong>${state===0?I('flame',16):''}${hint}</strong>`:''}</span>`,'taskinfo','编辑'+l.name)}
  ${done&&hasLog(l.logs?.[d]?.type||l.typeCode)?btn('log:'+l.id+':'+d,I('square-pen',16)+'<span>'+escape(log||'补充记录')+'</span>','log'):''}</div>${done?passStamp:''}${btn('mark:'+l.id+':'+d,'','swipe-action',(done?'撤回':'完成')+l.name)}</article></div>`
 }
 const holdRing='<svg class="hold-ring" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20" pathLength="100" stroke-dasharray="100" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>'
@@ -477,7 +479,7 @@ function historyView(filter,page){
 }
 function settings(){
 
- show('settings','林克伴读 · 1.2.2',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
+ show('settings','林克伴读 · 1.2.3',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
  <h3>计划和收藏</h3>${note(''+(standalone?'本机独立存储 · 记录保存在主屏幕 App 内，与 Safari 网页分开。换机或移除 App 前请手动导出。':'当前是浏览器测试环境。清除浏览器数据会删除这里的记录，请在 iPad 主屏幕 App 里正式使用。')+'')}
  <div class="actions">${btn('export',I('download')+'导出备份','primary')+btn('import',I('upload')+'导入备份','soft')}</div>
 
