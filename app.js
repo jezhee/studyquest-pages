@@ -675,7 +675,7 @@ function historyView(filter,page){
 }
 function settings(){
 
- show('settings','林克伴读 · 1.3.0',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
+ show('settings','林克伴读 · 1.3.1',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
  <h3>计划和收藏</h3>${note(''+(standalone?'本机独立存储 · 记录保存在主屏幕 App 内，与 Safari 网页分开。换机或移除 App 前请手动导出。':'当前是浏览器测试环境。清除浏览器数据会删除这里的记录，请在 iPad 主屏幕 App 里正式使用。')+'')}
  <div class="actions">${btn('export',I('download')+'导出备份','primary')+btn('import',I('upload')+'导入备份','soft')}</div>
 
@@ -1048,7 +1048,7 @@ document.addEventListener('click',e=>{
 // Network work is independent of guard(), which serializes edits to the family record.
 let packJob=false,packMessage=''
 const sw=navigator.serviceWorker
-const mediaPack={"bytes":59423739,"index":8625,"digest":"1eb43a9e43c41b0b854073b2ebcd1e9cd100f64d770951f82de29a69ff8624f2"}
+const mediaPack={"bytes":57016861,"index":8619,"digest":"2c680f156700d87121ed17b592604b9597760e0e54cb15d4bdcaed911b78e5d5"}
 let offlineJob=null,cacheDetail='',cacheAction='检查离线资源',cacheBusy=false
 function cacheStatus(text,detail='',action='检查离线资源',busy=false){
  cacheText=text;cacheDetail=detail;cacheAction=action;cacheBusy=busy
@@ -1182,6 +1182,7 @@ async function importPack(file){
  const damaged='文件不完整，请在 iCloud 云盘重新下载后导入。'
  const read=(start,end)=>bounded(file.slice(start,end).arrayBuffer(),45000)
  try{
+  assert(file.size!==59423739,'这是旧版离线资源包，请选择含新版弓箭动画的「林克伴读-离线资源-02.zip」。')
   assert(file.size===mediaPack.bytes,wrong)
   const index=await read(file.size-mediaPack.index,file.size)
   assert(await mediaHash(index)===mediaPack.digest,wrong)

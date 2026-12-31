@@ -2,23 +2,26 @@
 // short, resumable jobs so iPadOS can suspend the worker between files.
 const root=self.registration.scope
 const prefix='studyquest@'+root+':'
-const release='1.3.0',version=prefix+release
+const release='1.3.1',version=prefix+release
 const core=['index.html','app.js','storage.js','planner.js','catalog.js','style.css']
 const media=['app.webmanifest','Shard.wav','art/Reader.webp',...[180,192,512].map(n=>'art/'+n+'.png'),
  ...Array.from({length:10},(_,n)=>'art/Atlas'+n+'.webp'),
  ...[0,3,4,5,6,7,8,10,11,13,14,15,16,17,21,22,23,24,25,26,27,28,29,30,32,33,37,38,39].map(n=>'art/card'+n+'.webp'),
  ...Array.from({length:40},(_,n)=>'motion/'+n+'.mp4')]
 const paths=[...core,...media],urls=paths.map(path=>new URL(path,root).href)
-// Only reuse media from releases with the same art, audio and videos.
-const prior=[prefix+'1.2.6',prefix+'1.2.5',prefix+'1.2.4',prefix+'1.2.3',prefix+'1.2.2',prefix+'1.2.1',prefix+'1.2.0',prefix+'1.1.4',prefix+'1.1.3',prefix+'1.1.2',prefix+'1.1.1']
-if(new URL(root).hostname==='127.0.0.1')prior.push('studyquest-1.2.6','studyquest-1.2.5','studyquest-1.2.4','studyquest-1.2.3','studyquest-1.2.2','studyquest-1.2.1','studyquest-1.2.0','studyquest-1.1.4','studyquest-1.1.3','studyquest-1.1.2','studyquest-1.1.1')
+// 1.3.1 changed only eight movies. Never reuse their target-board versions.
+const skyMovies=new Set([7,16,23,25,26,27,28,29].map(id=>new URL('motion/'+id+'.mp4',root).href))
+const prior=[prefix+'1.3.0',prefix+'1.2.6',prefix+'1.2.5',prefix+'1.2.4',prefix+'1.2.3',prefix+'1.2.2',prefix+'1.2.1',prefix+'1.2.0',prefix+'1.1.4',prefix+'1.1.3',prefix+'1.1.2',prefix+'1.1.1']
+if(new URL(root).hostname==='127.0.0.1')prior.push('studyquest-1.3.0','studyquest-1.2.6','studyquest-1.2.5','studyquest-1.2.4','studyquest-1.2.3','studyquest-1.2.2','studyquest-1.2.1','studyquest-1.2.0','studyquest-1.1.4','studyquest-1.1.3','studyquest-1.1.2','studyquest-1.1.1')
 const pending=new Map()
 async function previous(){
  const names=await caches.keys()
  return prior.filter(name=>names.includes(name))
 }
+const beforeSky=new Set(prior)
 async function oldMedia(url){
  for(const name of await previous()){
+  if(skyMovies.has(url)&&beforeSky.has(name))continue
   const response=await caches.match(url,{cacheName:name})
   if(response)return response
  }
@@ -26,7 +29,8 @@ async function oldMedia(url){
 async function download(i){
  const ac=new AbortController(),timer=setTimeout(()=>ac.abort(),i<core.length?10000:18000)
  try{
-  const response=await fetch(urls[i],{signal:ac.signal,cache:'no-cache',credentials:'same-origin'})
+  const source=skyMovies.has(urls[i])?urls[i]+'?sky=1':urls[i]
+  const response=await fetch(source,{signal:ac.signal,cache:'no-cache',credentials:'same-origin'})
   const type=response.headers.get('Content-Type')||''
   if(response.status!==200||response.redirected||(!paths[i].endsWith('.html')&&/text\/html/i.test(type)))throw Error('response')
   // Consume the body within the timeout. Never commit a partial download.
