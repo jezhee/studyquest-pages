@@ -11,10 +11,40 @@ export const weekday=k=>new Date(stamp(k)).getUTCDay()
 export const firstOf=(key,first)=>add(key,-((weekday(key)+8-first)%7))
 export const uid=()=>crypto.randomUUID()
 export const norm=name=>name.normalize('NFKC').replace(/\s/g,'').toLowerCase()
+// Subject groups time across task types. Old records keep their original icon
+// value for backup compatibility, and get a neutral fallback if ambiguous.
+export const subjects={english:'英语',math:'数学',chinese:'语文',science:'科学',sport:'运动',music:'音乐',fun:'娱乐',puzzle:'益智'}
+export function suggestSubject(name){
+ const s=norm(name||'')
+ if(/英语|英文|词汇|单词|背词|自然拼读|听力|english|^raz|^ng$|phonics|vocabulary/.test(s))return 'english'
+ if(/数学|口算|速算|计算|算术|奥数|几何|代数|分数|方程|乘法|除法|math/.test(s))return 'math'
+ if(/科学|物理|化学|生物|天文|观察|实验|编程|science/.test(s))return 'science'
+ if(/运动|体育|游泳|篮球|足球|羽毛球|乒乓|网球|跑步|跳绳|体操|舞蹈|训练|sport/.test(s))return 'sport'
+ if(/音乐|乐队|钢琴|吉他|小提琴|大提琴|声乐|唱歌|乐器|练琴|架子鼓|乐理|music|piano/.test(s))return 'music'
+ if(/益智|象棋|围棋|国际跳棋|拼图|数独|魔方|逻辑|积木|七巧板|chess|puzzle/.test(s))return 'puzzle'
+ if(/娱乐|游戏|动画|电影|电视|玩耍|休闲|game/.test(s))return 'fun'
+ if(/语文|中文|汉语|汉字|拼音|阅读|晨读|朗读|古诗|背诵|练字|写字|写作|作文|日记|识字|诗词/.test(s))return 'chinese'
+ return ''
+}
+export function subjectOf(task){
+ if(Object.hasOwn(subjects,task.subject))return task.subject
+ if(task.typeCode==='other'&&task.name?.endsWith('词'))return 'english'
+ return suggestSubject(task.name||task.title)
+}
+export function subjectMinutes(data,key){
+ const totals={}
+ const addTime=(item,n)=>{
+  const id=subjectOf(item)||'unassigned'
+  if(n>0)totals[id]=(totals[id]||0)+n
+ }
+ for(const l of data.weeks[key]||[])for(const d of l.done)addTime(l,actual(l,d))
+ for(const c of sessions(data,key))if(c.attended.includes(key))addTime(c,c.end-c.start)
+ return totals
+}
 export const legacy=name=>/阅读|晨读|绘本|读书|^raz$|^ng$/i.test(name)?'reading':/自学|预习|复习|自习/.test(name)?'study':/跳绳|整理|听力|录音|单词|词汇/.test(name)?'other':'homework'
 export const template=first=>examples.map(([name,minutes,goal,icon,days])=>({id:uid(),name,minutes,goal,icon,suggested:days.map(x=>(x+7-first)%7),done:[],typeCode:legacy(name)}))
 export const blank=first=>({edition:5,first,weeks:{},rollovers:[],rewardDeck:[],trades:[],clubs:[]})
-export const cloneLesson=({name,minutes,goal,icon,suggested,typeCode})=>({id:uid(),name,minutes,goal,icon,suggested:[...suggested],typeCode,done:[]})
+export const cloneLesson=({name,minutes,goal,icon,suggested,typeCode,subject})=>({id:uid(),name,minutes,goal,icon,suggested:[...suggested],typeCode,subject,done:[]})
 export function copyTo(p,key,list){
  const dest=p.weeks[key]??=[], names=new Set(dest.map(l=>norm(l.name)))
  let count=0
@@ -51,6 +81,19 @@ export function agenda(list,i){
  return {daily,behind,planned,flex,checked,due,stars,extra:checked.length-stars,targets:stars+due.length,total:sum(list,t=>t.goal),completed:sum(list,t=>t.done.length)}
 }
 export const board=list=>[...list.filter(left),...list.filter(l=>!left(l))]
+// Reorder only the matching section. A completed task keeps its place in
+// the underlying weekly plan, including when an unrelated task is moved.
+export function reorder(list,source,target){
+ const task=list.find(l=>l.id===source)
+ assert(task)
+ const slots=list.map((l,i)=>!!left(l)===!!left(task)?i:-1).filter(i=>i>=0)
+ const rows=slots.map(i=>list[i])
+ const from=rows.indexOf(task),to=rows.findIndex(l=>l.id===target)
+ assert(to>=0,'只能在同一组内排序。')
+ rows.splice(from,1)
+ rows.splice(to,0,task)
+ slots.forEach((i,j)=>{list[i]=rows[j]})
+}
 export function assert(ok,message='备份中的数据不完整，请检查文件。'){if(!ok)throw Error(message)}
 const int=(x,min,max)=>Number.isInteger(x)&&x>=min&&x<=max
 export function toggle(l,k,d,today,entry){
@@ -184,12 +227,13 @@ export function validate(p){
  const date=k=>typeof k==='string'&&/^\d{4}-\d\d-\d\d$/.test(k)&&Number.isFinite(stamp(k))&&firstOf(k,p.first)===k
  const unique=(arr,fn)=>Array.isArray(arr)&&arr.every(fn)&&arr.length===new Set(arr).size
  const days=a=>unique(a,d=>int(d,0,6))
+ const validSubject=t=>t.subject===undefined||t.subject===''||Object.hasOwn(subjects,t.subject)
  const ids=new Set(),id=x=>typeof x==='string'&&/^[\w-]{1,80}$/.test(x)&&!ids.has(x)&&ids.add(x)
  const str=(s,n)=>typeof s==='string'&&s.length<=n
  for(const [key,list] of Object.entries(p.weeks)){
   assert(date(key)&&Array.isArray(list))
   for(const l of list){
-   assert(id(l.id)&&str(l.name,128)&&l.name.trim()&&int(l.goal,1,7)&&int(l.icon,0,11)&&int(l.minutes,0,300)&&days(l.done)&&days(l.suggested)&&left(l)>=0&&int(l.carryIn??0,0,7))
+   assert(id(l.id)&&validSubject(l)&&str(l.name,128)&&l.name.trim()&&int(l.goal,1,7)&&int(l.icon,0,11)&&int(l.minutes,0,300)&&days(l.done)&&days(l.suggested)&&left(l)>=0&&int(l.carryIn??0,0,7))
    if(!Object.hasOwn(kinds,l.typeCode))l.typeCode=legacy(l.name)
    if(l.logs)for(const [d,e] of Object.entries(l.logs)){
     assert(l.done.includes(Number(d))&&['reading','study'].includes(e.type)&&str(e.book??'',400)&&str(e.note??'',2000)&&int(e.minutes??1,1,1440)&&int(e.pages??1,1,9999))
@@ -198,7 +242,7 @@ export function validate(p){
  }
  p.clubs??=[];p.rollovers??=[];p.rewardDeck??=[];p.trades??=[]
  assert(Array.isArray(p.clubs)&&unique(p.rollovers,date)&&Array.isArray(p.rewardDeck)&&Array.isArray(p.trades))
- for(const c of p.clubs)assert(id(c.id)&&str(c.title,160)&&c.title.trim()&&int(c.day,0,6)&&int(c.start,0,1438)&&int(c.end,c.start+1,1439)&&int(c.icon,0,11)&&date(c.first)&&(!c.last||date(c.last))&&unique(c.exceptions,date)&&unique(c.attended,date))
+ for(const c of p.clubs)assert(id(c.id)&&validSubject(c)&&str(c.title,160)&&c.title.trim()&&int(c.day,0,6)&&int(c.start,0,1438)&&int(c.end,c.start+1,1439)&&int(c.icon,0,11)&&date(c.first)&&(!c.last||date(c.last))&&unique(c.exceptions,date)&&unique(c.attended,date))
  if(p.edition!==5){
   assert([undefined,1,2,3,4].includes(p.edition))
   const n=p.edition>=3?marks(p):0;p.rewardDeck=p.rewardDeck.slice(0,n);p.trades=p.trades.filter(t=>t.at<=n);p.edition=5

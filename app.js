@@ -1,6 +1,6 @@
 import {loadFamily,saveFamily,watch,standalone,installation,legacyKey} from './storage.js'
 import {icons,items} from './catalog.js'
-import {initialMinutes,ranks,families,kinds,limits,odds,costs,localDay,pad,add,diff,weekday,firstOf,uid,norm,template,blank,copyTo,left,backlog,roll,priority,sum,agenda,board,assert,toggle,sessions,actual,minutes,schedule,attend,marks,byId,prepare,exchange,validate} from './planner.js'
+import {subjects,subjectOf,suggestSubject,subjectMinutes,initialMinutes,ranks,families,kinds,limits,odds,costs,localDay,pad,add,diff,weekday,firstOf,uid,norm,template,blank,copyTo,left,backlog,roll,priority,sum,agenda,board,reorder,assert,toggle,sessions,actual,minutes,schedule,attend,marks,byId,prepare,exchange,validate} from './planner.js'
 const $=s=>document.querySelector(s), app=$('#app'),modal=$('#modal'),file=$('#import')
 const reduce=matchMedia('(prefers-reduced-motion: reduce)')
 const I=(name,size=21)=>`<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]||''}</svg>`
@@ -8,8 +8,41 @@ const escape=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>'
 const btn=(action,label,cls='',title='',disabled=false)=>`<button type="button" data-do="${action}" class="${cls}" ${title?'aria-label="'+escape(title)+'"':''} ${disabled?'disabled':''}>${label}</button>`
 const select=(a,b)=>a===b?' selected':''
 const loop=(n,fn)=>Array.from({length:n},(_,i)=>fn(i)).join('')
-const symbols='book-a book-open earth book-text sigma palette mic backpack pencil-ruler music footprints star'.split(' ')
-const badge=n=>`<span class="badge b${n%8}">${I(symbols[n],24)}</span>`
+const signs={
+ english:'<path d="M3 23 9 8h2l5.5 15M5.5 18H15M27 13v10M27 15c-4-5-9-1-9 3 0 6 6 7 9 3"/>',
+ math:'<path d="M5 9h8M9 5v8M20 9h7M6 20l6 6m0-6-6 6M20 21h7m-7 5h7"/>',
+ chinese:'<path d="m15 4 2 3M4 10h24M10 11q3 11 17 16M22 11Q19 22 5 27"/>',
+ science:'<path fill="currentColor" opacity=".22" stroke="none" d="M9 19h14l4 7H5z"/><path d="M11 5h10m-8 0v8L5.8 24A2 2 0 0 0 8 27h16a2 2 0 0 0 2.2-3L19 13V5M10 18q3-1 6 0t6 0"/><circle cx="15" cy="22" r="1"/><circle cx="24" cy="10" r="1.2"/>',
+ sport:'<circle cx="16" cy="16" r="11.7" fill="currentColor" fill-opacity=".13"/><path d="M8 8l16 16M8 24 24 8M16 4q-1 10 12 12M4 16q11 0 12 12" stroke-width="2.1"/>',
+ music:'<path d="M12 23V9l14-4v14M12 13l14-4"/><g fill="currentColor"><ellipse cx="8.5" cy="23.5" rx="3.7" ry="3"/><ellipse cx="22.5" cy="19.5" rx="3.7" ry="3"/></g>',
+ fun:'<path d="M11 8h10q5 0 6 6l2 9q-1 5-5 2l-4-4h-8l-4 4q-4 3-5-2l2-9q1-6 6-6Z" fill="currentColor" fill-opacity=".12"/><path d="M8 15h6m-3-3v6m9-2h.1m3-3h.1"/>',
+ puzzle:'<path d="M6 8h7c-3-7 9-7 6 0h6v6c7-3 7 9 0 6v7h-6c3-7-9-7-6 0H6v-7c7 3 7-9 0-6Z" fill="currentColor" fill-opacity=".16"/>',
+ unassigned:'<rect x="7" y="5" width="18" height="22" rx="3"/><path d="M5 11h4m-4 5h4m-4 5h4m5-10h6m-6 5h4"/>'
+}
+function badge(item){
+ const code=(typeof item==='string'?item:subjectOf(item))||'unassigned'
+ return `<span class="badge subject-${code}" aria-label="${subjects[code]||'未分类'}" role="img"><svg width="29" height="29" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${signs[code]}</svg></span>`
+}
+function subjectChoices(item){
+ return '<h3>科目</h3>'+choices('subject',Object.entries(subjects).map(([id,label])=>[id,badge(id)+label]),item?subjectOf(item):'',false,'subjects')
+}
+function suggestOnInput(item){
+ let manual=!!item?.subject
+ const options=[...modal.querySelectorAll('input[name=subject]')]
+ for(const option of options)option.addEventListener('click',()=>{manual=true})
+ modal.querySelector('[name=name],[name=title]').addEventListener('input',e=>{
+  if(manual)return
+  const code=suggestSubject(e.target.value)
+  for(const option of options)option.checked=option.value===code
+ })
+}
+function timeBySubject(){
+ const entries=Object.entries(subjectMinutes(p,k)).sort((a,b)=>b[1]-a[1])
+ if(!entries.length)return ''
+ return `<details class="subject-times"><summary>${I('clock',18)}本周各科用时 · ${sum(entries,row=>row[1])} 分钟${I('chevron-down',18)}</summary>
+ <div>${entries.map(([id,n])=>`<div>${badge(id)}${subjects[id]||'未分类'}<b>${n} 分钟</b></div>`).join('')}</div>
+ <p class="muted">包含已上的兴趣班。任务优先使用实际时长，未填写时按预计时长计算。</p></details>`
+}
 const daytext=k=>'日一二三四五六'[weekday(k)], short=k=>Number(k.slice(5,7))+'月'+Number(k.slice(8))+'日'
 const range=k=>short(k)+' – '+short(add(k,6)), time=n=>pad(Math.floor(n/60))+':'+pad(n%60)
 const hours=c=>time(c.start)+' – '+time(c.end)
@@ -120,6 +153,7 @@ function welcome(){
  ${btn('import',I('upload',18)+'导入已有备份','plain wide')}</div></div>${status()}</div>`
 }
 function render(){
+ resetGesture()
  if(installation){
   const old=localStorage.getItem(legacyKey)
   app.innerHTML=`<div class="welcome"><div class="start"><div class="hero"><div><div class="eyebrow">${I('gem')} 海拉鲁学习手册</div><h1>林克伴读</h1><p>一起读书，收集冒险的碎片。</p></div>${reader}</div>
@@ -147,16 +181,18 @@ function home(){
 function card(l,d){
  const state=priority(l,d),done=state===4,log=summary(l.logs?.[d])
  const hint=done?'今日已打卡':state===0?'从今天起每天都要做':state===1?'剩余天数不足，请调整目标':backlog(l,d)?'顺延到今天':state===2?'建议今天做':'本周还差 '+left(l)+' 次'
- return `<article class="task s${state}"><div class="grow">${btn('edit:'+l.id,badge(l.icon)+`<span class="details"><b>${escape(l.name)}</b><small>${kinds[l.typeCode]} · ${duration(actual(l,d))} · 本周 ${l.done.length}/${l.goal} 次</small><strong>${state===0?I('flame',16):''}${hint}</strong></span>`,'taskinfo','编辑'+l.name)}
- ${done&&hasLog(l.logs?.[d]?.type||l.typeCode)?btn('log:'+l.id+':'+d,I('square-pen',16)+'<span>'+escape(log||'补充记录')+'</span>','log'):''}</div>${round(l.id,d,done,l.name)}</article>`
+ return `<div class="swipe-task${done?' is-done':''}"><div class="swipe-under" aria-hidden="true">${I(done?'rotate-ccw':'check',28)}</div>
+ <article class="task s${state}"><div class="grow">${btn('edit:'+l.id,badge(l)+`<span class="details"><b>${escape(l.name)}</b><small>${kinds[l.typeCode]} · ${duration(actual(l,d))} · 本周 ${l.done.length}/${l.goal} 次</small><strong>${state===0?I('flame',16):''}${hint}</strong></span>`,'taskinfo','编辑'+l.name)}
+ ${done&&hasLog(l.logs?.[d]?.type||l.typeCode)?btn('log:'+l.id+':'+d,I('square-pen',16)+'<span>'+escape(log||'补充记录')+'</span>','log'):''}</div>${btn('mark:'+l.id+':'+d,'','swipe-action',(done?'撤回':'完成')+l.name)}</article></div>`
 }
+const holdRing='<svg class="hold-ring" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20" pathLength="100" stroke-dasharray="100" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>'
 function round(id,d,done,name,isClub=false){
  const word=done?'撤回':isClub?'上过':'完成'
- return btn((isClub?'attend:':'mark:')+id+':'+d,word,'round'+(done?' undo':''),word+name,add(k,d)>today)
+ return btn((isClub?'attend:':'mark:')+id+':'+d,word+(tab==='week'?holdRing:''),'round'+(tab==='week'?' hold':'')+(done?' undo':''),word+name,add(k,d)>today)
 }
 function course(c){
  const done=c.attended.includes(k)
- return `<article class="task course ${done?'attended':''}">${btn('course:'+c.id,badge(c.icon)+`<span class="details"><b>${escape(c.title)}</b><small>${hours(c)}　·　${c.end-c.start} 分钟${tab==='week'?'　·　'+(c.first===c.last?'单次':'每周'):''}</small></span>`+I('chevron-right',18),'taskinfo','编辑'+c.title)}${round(c.id,c.day,done,c.title,true)}</article>`
+ return `<article class="task course ${done?'attended':''}">${btn('course:'+c.id,badge(c)+`<span class="details"><b>${escape(c.title)}</b><small>${hours(c)}　·　${c.end-c.start} 分钟${tab==='week'?'　·　'+(c.first===c.last?'单次':'每周'):''}</small></span>`+I('chevron-right',18),'taskinfo','编辑'+c.title)}${round(c.id,c.day,done,c.title,true)}</article>`
 }
 function empty(){
  const last=p.weeks[add(k,-7)]||[]
@@ -165,7 +201,7 @@ function empty(){
 function weeklyTask(l){
  const count=l.done.length
  const bar=loop(l.goal,i=>i<count?'<i class="filled"></i>':'<i></i>')
- return btn('edit:'+l.id,badge(l.icon)+`<span class="details"><b>${escape(l.name)}</b>
+ return btn('edit:'+l.id,badge(l)+`<span class="details"><b class="week-title">${escape(l.name)}</b>
   <small>${duration(l.minutes)} · ${count}/${l.goal} 次</small>
   <span class="week-progress" aria-hidden="true">${bar}</span></span>`,
   'taskinfo','编辑'+l.name+'，每周目标 '+l.goal+' 次，已完成 '+count+' 次')
@@ -178,20 +214,20 @@ function week(){
  if(sub==='club')return head+`<div class="weekline"><b>本周已上 ${cs.filter(c=>c.attended.includes(k)).length} / ${cs.length} 节</b>${btn('new',I('plus')+'安排兴趣班','primary')}</div><div class="clubgrid">${days((d,date)=>`<section><h2>周${daytext(date)} <small>${short(date)}</small></h2>${sessions(p,k,d).map(course).join('')||btn('newclub:'+d,I('plus')+'添加课程','soft wide')}</section>`)}</div>`
  if(sub==='day'){
   const date=add(k,day),logs=ls.filter(l=>l.done.includes(day)),courses=sessions(p,k,day)
-  return head+`<div class="datepick">${days((d,date)=>btn('day:'+d,'周'+daytext(date)+'<br>'+Number(date.slice(8)),day===d?'primary':'white'))}</div><section><h2>${short(date)} · 已记录 ${minutes(p,k,day)} 分钟</h2>${courses.map(course).join('')}${logs.map(l=>`<article class="task review">${badge(l.icon)}<div class="details"><b>${escape(l.name)}</b><small>${kinds[l.typeCode]} · ${duration(actual(l,day))}</small><p>${escape(summary(l.logs?.[day]))}</p></div>${hasLog(l.logs?.[day]?.type||l.typeCode)?btn('log:'+l.id+':'+day,I('square-pen')+'记录','soft'):''}${round(l.id,day,true,l.name)}</article>`).join('')||'<p class="muted">这一天还没有作业打卡。</p>'}</section>`
+  return head+`${timeBySubject()}<div class="datepick">${days((d,date)=>btn('day:'+d,'周'+daytext(date)+'<br>'+Number(date.slice(8)),day===d?'primary':'white'))}</div><section><h2>${short(date)} · 已记录 ${minutes(p,k,day)} 分钟</h2>${courses.map(course).join('')}${logs.map(l=>`<article class="task review">${badge(l)}<div class="details"><b>${escape(l.name)}</b><small>${kinds[l.typeCode]} · ${duration(actual(l,day))}</small><p>${escape(summary(l.logs?.[day]))}</p></div>${hasLog(l.logs?.[day]?.type||l.typeCode)?btn('log:'+l.id+':'+day,I('square-pen')+'记录','soft'):''}${round(l.id,day,true,l.name)}</article>`).join('')||'<p class="muted">这一天还没有作业打卡。</p>'}</section>`
  }
- return head+`<div class="weekline"><b>本周已完成 ${a.completed} / ${a.total} 次</b>${btn('copy',I('copy',18)+'复制任务','primary')}</div>${ls.length?`<div class="tablewrap"><table><thead><tr><th>任务 · 每周目标</th>${days((d,date)=>`<th class="${date===today?'today':''}">周${daytext(date)}<br>${Number(date.slice(8))}</th>`)}</tr></thead><tbody>
- ${board(ls).map(l=>`<tr class="${left(l)?'':'achieved'}"><td>${weeklyTask(l)}</td>
+ return head+`<div class="weekline"><b>本周已完成 ${a.completed} / ${a.total} 次</b>${btn('copy',I('copy',18)+'复制任务','primary')}</div>${ls.length?`<div class="tablewrap"><table><thead><tr><th>任务 · 每周目标</th>${days((d,date)=>`<th class="${date===today?'today':''}">周${daytext(date)}<br>${Number(date.slice(8))}</th>`)}</tr>
+ <tr class="work-time"><th scope="row">作业用时（分钟）</th>${days((d,date)=>`<th class="${date===today?'today':''}">${sum(ls.filter(l=>l.done.includes(d)),l=>actual(l,d))}</th>`)}</tr></thead><tbody>
+ ${board(ls).map(l=>`<tr data-lesson="${l.id}" class="${left(l)?'':'achieved'}"><td>${weeklyTask(l)}</td>
  ${days((d,date)=>{const done=l.done.includes(d),s=l.suggested.includes(d)
- return '<td class="'+(date===today?'today':'')+'">'+btn('mark:'+l.id+':'+d,done?I('check',18):'','cell '+(done?'checked':s?'suggested':''),l.name+' 周'+daytext(date)+(done?' 已完成':s?' 建议日':' 打卡'),date>today||!done&&!left(l))+'</td>'})}</tr>`).join('')}</tbody>
- <tfoot><tr><td>作业用时（分钟）</td>${days(d=>'<td>'+sum(ls.filter(l=>l.done.includes(d)),l=>actual(l,d))+'</td>')}</tr></tfoot></table></div>
- <div class="legend"><i class="cell suggested"></i>建议日<i class="cell checked">${I('check',14)}</i>已完成<span>点任务名编辑，点日期下方的圆圈打卡或撤回</span></div>`:empty()}`
+ return '<td class="'+(date===today?'today':'')+'">'+btn('mark:'+l.id+':'+d,(done?I('check',18):'')+holdRing,'cell hold '+(done?'checked':s?'suggested':''),l.name+' 周'+daytext(date)+(done?' 已完成':s?' 建议日':' 打卡'),date>today||!done&&!left(l))+'</td>'})}</tr>`).join('')}</tbody>
+ </table></div>
+ <div class="legend"><i class="cell suggested"></i>建议日<i class="cell checked">${I('check',14)}</i>已完成</div>`:empty()}`
 }
 
 function choices(name,options,value,multi=false,cls='',disabled=[]){
  return `<div class="choices ${cls}" style="--n:${options.length}">${options.map(([id,label])=>`<label><input type="${multi?'checkbox':'radio'}" name="${name}" value="${id}" ${(multi?value.includes(id):value===id)?'checked':''} ${disabled.includes(id)?'disabled':''}><span>${label}</span></label>`).join('')}</div>`
 }
-const iconChoices=(icon,arr=symbols.map((_,i)=>i))=>choices('icon',arr.map(n=>[n,badge(n)]),icon,false,'icons')
 const dates=days=>choices('day',Array.from({length:7},(_,i)=>[i,'周'+daytext(add(k,i))]),days,true)
 const field=(name,label,value='',type='text',opts='')=>`<label class="field">${label}<input name="${name}" type="${type}" value="${escape(value)}" ${opts}></label>`
 const note=(s)=>`<p class="muted">${s}</p>`
@@ -199,17 +235,18 @@ function edit(l){
  const v=l||{icon:0,goal:1,minutes:0,typeCode:'homework',suggested:[],done:[]}
  show('edit',l?'编辑任务':'添加任务',`${note(range(k))}
  ${field('name','任务名称',l?.name,'text','maxlength="32" required placeholder="例如，故事阅读"')}
- <h3>任务类型</h3>${choices('type',Object.entries(kinds),v.typeCode)}${iconChoices(v.icon)}
+ <h3>任务类型</h3>${choices('type',Object.entries(kinds),v.typeCode)}${subjectChoices(l)}
  <h3>每周几次</h3>${choices('goal',Array.from({length:7},(_,i)=>[i+1,i+1]),v.goal,false,'',Array.from({length:v.done.length},(_,i)=>i))}
  <h3>建议哪几天做</h3>${dates(v.suggested)}
  ${note('可多选或留空。建议日计入当天目标，漏做自动顺延。')}
  ${field('minutes','每次用时（分钟，0 表示不限时）',v.minutes,'number','min="0" max="300" inputmode="numeric"')}
  ${l?btn('delete',I('trash-2',17)+'删除任务','plain red'):''}`,'','保存')
+ suggestOnInput(l)
  onSave=async f=>{
   const name=f.get('name').trim()
   assert(name,'请输入任务名称。')
   assert(!list().some(x=>x.id!==l?.id&&norm(x.name)===norm(name)),'本周已经有这项任务了。')
-  const next={...v,id:v.id||uid(),name,goal:+f.get('goal'),minutes:+f.get('minutes'),suggested:f.getAll('day').map(Number),typeCode:f.get('type'),icon:+f.get('icon')}
+  const next={...v,id:v.id||uid(),name,goal:+f.get('goal'),minutes:+f.get('minutes'),suggested:f.getAll('day').map(Number),typeCode:f.get('type'),subject:f.get('subject')||''}
   if(v.carryIn)next.carryIn=Math.min(next.goal,v.carryIn)
   await mutate(data=>{const ls=data.weeks[k]??=[];if(l)ls[ls.findIndex(t=>t.id===l.id)]=next;else ls.push(next)})
  }
@@ -223,7 +260,7 @@ function copier(source){
  show('copy','复制任务',`<label class="field">从哪一周复制<select id="source">${keys.map(x=>`<option value="${x}" ${select(source,x)}>${x.slice(0,4)} 年　${range(x)}</option>`).join('')}</select></label>
  ${note('复制到 '+range(k)+'，不带打卡和记录。复制后可点任务名修改。')}
  ${btn('allcopy','全选可复制的 '+available.length+' 项','soft')+btn('nonecopy','清空选择','plain')}
- ${ls.map(t=>`<label class="copyrow"><input type="checkbox" name="copy" value="${t.id}" ${available.includes(t)?'checked':'disabled'}>${badge(t.icon)} <b>${escape(t.name)}</b><small>${available.includes(t)?'每周 '+t.goal+' 次':'已有同名任务'}</small></label>`).join('')}`,'','复制到这周')
+ ${ls.map(t=>`<label class="copyrow"><input type="checkbox" name="copy" value="${t.id}" ${available.includes(t)?'checked':'disabled'}>${badge(t)} <b>${escape(t.name)}</b><small>${available.includes(t)?'每周 '+t.goal+' 次':'已有同名任务'}</small></label>`).join('')}`,'','复制到这周')
  $('#source').onchange=e=>copier(e.target.value)
  onSave=f=>copyList(available.filter(t=>f.getAll('copy').includes(t.id)))
 }
@@ -263,17 +300,18 @@ async function check(l,d,e){
 function courseForm(c,d){
  const repeating=c&&c.last!==c.first
  show('course',c?'编辑兴趣班':'安排兴趣班',`${note(range(k))}${field('title','课程名称',c?.title,'text','required maxlength="40" placeholder="例如，钢琴课"')}
- ${iconChoices(c?.icon??9,[9,10,5,8,2,3,6,11])}
+ ${subjectChoices(c)}
  <h3>上课日期</h3>${dates([c?.day??d])}
  <div class="times">${field('start','开始时间',time(c?.start??1140),'time','required')+field('end','结束时间',time(c?.end??1200),'time','required')}</div>
  <h3>适用范围</h3>${choices('repeat',[[0,'仅本周'],[1,c?'本周及以后':'每周重复']],c?0:1,false,'',c&&!repeating?[1]:[])}
  ${note('上课记录计入每日回顾，不消耗作业次数，也不掉落碎片。')}
  ${c?btn('delete',I('trash-2')+'删除课程','plain red'):''}`,'','保存')
+ suggestOnInput(c)
  const value=s=>{const [h,m]=s.split(':').map(Number);return h*60+m}
  onSave=async f=>{
   const days=f.getAll('day')
   assert(days.length,'请选择上课日期。')
-  const slots=days.map(x=>({day:+x,title:f.get('title'),start:value(f.get('start')),end:value(f.get('end')),icon:+f.get('icon')}))
+  const slots=days.map(x=>({day:+x,title:f.get('title'),start:value(f.get('start')),end:value(f.get('end')),icon:c?.icon??9,subject:f.get('subject')||''}))
   await mutate(data=>schedule(data,k,c?.id,slots,f.get('repeat')==='1'))
  }
  if(c)delAction=()=>{
@@ -305,12 +343,12 @@ file.onchange=async()=>{
 }
 function settings(){
 
- show('settings','林克伴读 · 1.1.3',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
+ show('settings','林克伴读 · 1.1.4',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
  <h3>计划和收藏</h3>${note(''+(standalone?'本机独立存储 · 记录保存在主屏幕 App 内，与 Safari 网页分开。换机或移除 App 前请手动导出。':'当前是浏览器测试环境。清除浏览器数据会删除这里的记录，请在 iPad 主屏幕 App 里正式使用。')+'')}
  <div class="actions">${btn('export',I('download')+'导出备份','primary')+btn('import',I('upload')+'导入备份','soft')}</div>
 
  <h3>林克会怎样提醒我？</h3>${note('建议日算进今日目标，漏做会顺延。剩余次数和可用天数相等时，红色火焰提醒你每天都要做。')}
- <h3>怎么补记？</h3>${note('周计划里点任务名可以编辑，点今天或过去日期下的圆圈补记。每天每项只算一次。兴趣班的用时也会计入每日回顾。')}
+ <h3>怎么补记？</h3>${note('在周计划中长按今天或过去日期下的圆圈补记。每天每项只算一次。兴趣班的用时也会计入每日回顾。')}
  <h3>在 iPad 上离线使用</h3>${note('首次使用时保持联网，先保存作业功能，再下载图鉴和动画。')}
  <p class="cache-detail" role="status"></p>
  ${btn('retry',I('refresh-cw',17)+'<span>检查离线资源</span>','soft')}`)
@@ -481,6 +519,170 @@ async function action(cmd){
  }
  render();scrollTo(0,0)
 }
+// A tap still edits the task. Only a horizontal swipe or a sustained press
+// can change progress. Leave scrolling and pinch zoom to the browser.
+const holdMs=550
+app.style.setProperty('--hold-ms',holdMs+'ms')
+let gesture=null,blockTap=false
+// Keep the table's DOM order stable until release, so the original pointer
+// stays captured even when a row crosses several neighbours.
+function liftRow(g){
+ if(gesture!==g||!g.el.isConnected)return
+ const row=g.el.closest('tr')
+ blockTap=true
+ const rows=[...row.parentElement.rows].filter(r=>r.classList.contains('achieved')===row.classList.contains('achieved'))
+ if(rows.length<2)return resetGesture()
+ g.rows=rows
+ g.from=g.to=rows.indexOf(row)
+ g.boxes=rows.map(r=>r.getBoundingClientRect())
+ g.startScroll=scrollY
+ g.yNow=g.y
+ g.dragging=true
+ g.el.setPointerCapture(g.id)
+ row.classList.add('lifted')
+ row.parentElement.classList.add('reordering')
+}
+function positionRow(g){
+ const {rows,boxes,from}=g,box=boxes[from]
+ const dy=g.yNow-g.y+scrollY-g.startScroll
+ const distance=Math.max(boxes[0].top-box.top,Math.min(dy,boxes.at(-1).bottom-box.bottom))
+ // Change slots when the leading edge crosses the next row's midpoint.
+ const edge=box.top+distance+(distance>0?box.height:0)
+ const next=boxes.reduce((n,b,i)=>i===from?n:n+Number(edge>b.top+b.height/2),0)
+ rows[from].style.transform='translateY('+distance+'px)'
+ if(g.to!==next){
+  g.to=next
+  rows.forEach((r,i)=>{
+   if(i===from)return
+   const delta=i<from&&i>=next?box.height:i>from&&i<=next?-box.height:0
+   r.style.transform=delta?'translateY('+delta+'px)':''
+  })
+ }
+}
+function edgeScroll(g){
+ if(gesture!==g)return
+ const edge=68,dy=g.yNow<edge?g.yNow-edge:Math.max(0,g.yNow-innerHeight+edge)
+ if(!dy){g.frame=0;return}
+ const prev=scrollY
+ window.scrollBy(0,Math.sign(dy)*Math.min(13,Math.ceil(Math.abs(dy)/5)))
+ if(scrollY===prev){g.frame=0;return}
+ positionRow(g)
+ g.frame=requestAnimationFrame(()=>edgeScroll(g))
+}
+async function dropRow(g){
+ const wrap=g.el.closest('.tablewrap'),x=wrap.scrollLeft
+ const id=r=>r.dataset.lesson
+ const src=id(g.rows[g.from]),dst=id(g.rows[g.to])
+ const weekKey=k
+ await mutate(data=>reorder(data.weeks[weekKey],src,dst))
+ const table=app.querySelector('.tablewrap')
+ if(table)table.scrollLeft=x
+}
+function resetGesture(){
+ const g=gesture
+ if(!g)return
+ gesture=null
+ clearTimeout(g.timer)
+ if(g.rows){
+  cancelAnimationFrame(g.frame)
+  g.rows[0].parentElement?.classList.remove('reordering')
+  for(const row of g.rows){row.classList.remove('lifted');row.style.removeProperty('transform')}
+ }
+ g.el.classList.remove('holding','dragging','armed')
+ g.el.style.removeProperty('--slide')
+ if(g.el.hasPointerCapture(g.id))g.el.releasePointerCapture(g.id)
+}
+function triggerGesture(g){
+ const target=g.hold?g.el:g.el.querySelector('.swipe-action')
+ const allowed=g.el.isConnected&&!target.disabled&&!modal.open&&!document.hidden
+ blockTap=true
+ resetGesture()
+ if(allowed)guard(()=>action(target.dataset.do))
+}
+document.addEventListener('pointerdown',e=>{
+ if(gesture){blockTap=true;resetGesture();return}
+ blockTap=false
+ if(!e.isPrimary||e.button!==0||saving||modal.open)return
+ const el=e.target.closest('.swipe-task,button.hold,.week-title')
+ if(!el||el.disabled)return
+ const hold=el.classList.contains('hold')
+ const g=gesture={el,hold,id:e.pointerId,x:e.clientX,y:e.clientY,dragging:false}
+ if(el.classList.contains('week-title')){
+  g.sort=true
+  g.timer=setTimeout(()=>liftRow(g),420)
+ }else if(hold){
+  el.setPointerCapture(g.id)
+  el.classList.add('holding')
+  g.timer=setTimeout(()=>{if(gesture===g)triggerGesture(g)},holdMs)
+ }else{
+  g.direction=el.classList.contains('is-done')?-1:1
+  g.threshold=Math.min(88,Math.max(60,el.clientWidth*.2))
+ }
+})
+function moveGesture(e){
+ const g=gesture
+ if(!g||g.id!==e.pointerId)return
+ const dx=e.clientX-g.x,dy=Math.abs(e.clientY-g.y)
+ if(g.sort){
+  if(!g.dragging){
+   if(Math.hypot(dx,dy)>10){blockTap=true;resetGesture()}
+  }else{
+   g.yNow=e.clientY
+   positionRow(g)
+   if(!g.frame&&e.type==='pointermove')g.frame=requestAnimationFrame(()=>edgeScroll(g))
+  }
+  return
+ }
+ if(g.hold){
+  if(Math.hypot(dx,dy)>10)resetGesture()
+  return
+ }
+ if(!g.dragging){
+  if(Math.max(Math.abs(dx),dy)<9)return
+  blockTap=true
+  if(Math.abs(dx)<dy*1.3||dx*g.direction<=0)return resetGesture()
+  g.dragging=true
+  if(e.type==='pointermove')g.el.setPointerCapture(g.id)
+  g.el.classList.add('dragging')
+ }
+ const distance=Math.max(0,dx*g.direction)
+ const slide=Math.min(distance,g.threshold)+Math.min(28,Math.max(0,distance-g.threshold)*.22)
+ g.el.style.setProperty('--slide',g.direction*slide+'px')
+ g.armed=distance>=g.threshold&&distance>=dy*1.3
+ g.el.classList.toggle('armed',g.armed)
+}
+document.addEventListener('pointermove',moveGesture)
+document.addEventListener('pointerup',e=>{
+ if(gesture?.id!==e.pointerId)return
+ moveGesture(e)
+ const g=gesture
+ if(g?.rows&&g.to!==g.from){
+  resetGesture()
+  guard(()=>dropRow(g))
+ }else if(g?.armed)triggerGesture(g)
+ else resetGesture()
+})
+for(const type of ['pointercancel','lostpointercapture']){
+ document.addEventListener(type,e=>{
+  if(gesture?.id!==e.pointerId)return
+  if(type==='lostpointercapture'&&e.target!==gesture.el)return
+  blockTap=true;resetGesture()
+ })
+}
+window.addEventListener('blur',resetGesture)
+window.addEventListener('pagehide',resetGesture)
+window.addEventListener('scroll',()=>{if(!gesture?.rows)resetGesture()},true)
+document.addEventListener('visibilitychange',resetGesture)
+document.addEventListener('contextmenu',e=>{
+ if(e.target.closest('button.hold,.swipe-task,.week-title'))e.preventDefault()
+})
+document.addEventListener('click',e=>{
+ // Ignore the click synthesized on release. Keep keyboard and VoiceOver activation.
+ const accessible=e.isTrusted&&e.detail===0&&!e.pointerType
+ if(!accessible&&(blockTap||e.target.closest('button.hold,.swipe-action'))){
+  e.preventDefault();e.stopImmediatePropagation()
+ }
+},true)
 document.addEventListener('click',e=>{
  const el=e.target.closest('[data-do]')
  if(el&&!el.disabled)guard(()=>action(el.dataset.do))
