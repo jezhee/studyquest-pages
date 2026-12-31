@@ -523,3 +523,32 @@ tbody.reordering{background:#e5f2eb}
  .stat-row i{display:none}
  .stat-part{font-size:14px}
 }
+
+/* Recurring lessons and one-week adjustments */
+.club-card{background:#fff;margin:10px 0;border-radius:20px;box-shadow:0 4px 14px #1d503a09}
+.club-card .course{box-shadow:none;margin:0;border-radius:20px 20px 0 0}
+.club-tools{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:0 6px;margin:0 14px;border-top:1px solid #e6efeb}
+.club-tools small{margin-right:auto;color:var(--muted);font-variant-numeric:tabular-nums;font-size:14px}
+.club-tools .plain{font-size:15px;padding:5px 8px;min-height:44px;color:var(--green)}
+.club-tools [data-do^="pauseClub"]{color:#855338}
+.club-card.suspended{background:#f6f8f6;box-shadow:none;border:1px dashed #c4d5cb}
+.course.paused{background:transparent}
+.paused .taskinfo{display:flex;align-items:center;color:var(--muted)}
+.paused .badge{filter:grayscale(.7)}
+.paused .soft{white-space:nowrap;font-size:15px;padding:8px 12px}
+.course-editor{width:min(94vw,620px)}
+.course-editor h3{margin:16px 0 8px}
+.course-dates[hidden]{display:none}
+.course-dates{margin-top:14px}
+.course-preview,.move-date{font-size:15px;font-weight:600;color:#216958;background:#edf8f1;padding:9px 13px;border-radius:12px;margin:12px 0}
+.course-note,.course-editor .muted{color:var(--muted);font-size:15px;margin:14px 0 0}
+.course-editor .inside{padding-bottom:14px}
+@media(max-width:430px){
+ .course-editor .inside{padding-inline:14px}
+ .course-editor .choices:not(.subjects){font-size:14px;gap:4px}
+ .course-dates .field{font-size:14px}
+ .course-editor .times input[type=date]{padding-inline:4px}
+}
+.course-state{display:inline-block;vertical-align:middle;white-space:nowrap;font-size:13px;font-weight:600;color:#51756c;background:#edf4f1;border-radius:7px;padding:3px 7px;margin-left:3px}
+.course-state.moved{background:#def0ff;color:#1b6492}
+.paused .course-state{background:#f6ead9;color:#945425}

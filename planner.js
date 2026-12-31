@@ -145,8 +145,15 @@ export function toggle(l,k,d,today,entry){
  if(entry)(l.logs??={})[d]=entry
  return true
 }
-export const occurs=(c,k)=>c.first<=k&&(!c.last||c.last>=k)&&!c.exceptions.includes(k)
-export const sessions=(p,k,d)=>p.clubs.filter(c=>occurs(c,k)&&(d==null||c.day===d)).sort((a,b)=>a.day-b.day||a.start-b.start)
+const scheduled=(c,k)=>c.first<=k&&(!c.last||c.last>=k)&&!c.exceptions.includes(k)
+export const pausedAt=(c,k)=>!!c.paused?.includes(k)
+export const occurs=(c,k)=>scheduled(c,k)&&!pausedAt(c,k)
+export const sessionAt=(c,k)=>c.overrides?.[k]?{...c,...c.overrides[k]}:c
+export const repeating=c=>c.repeat??(c.first!==c.last)
+export const sessions=(p,k,d,includePaused=false)=>p.clubs
+ .filter(c=>includePaused?scheduled(c,k):occurs(c,k))
+ .map(c=>sessionAt(c,k)).filter(c=>d==null||c.day===d)
+ .sort((a,b)=>a.day-b.day||a.start-b.start)
 export const actual=(l,d)=>l.logs?.[d]?.minutes??l.minutes
 // Recreate each day's targets from earlier check-ins. For future dates,
 // assume today's and subsequent targets are met to avoid projecting the
@@ -177,39 +184,130 @@ export function weekOverview(list,todayIndex){
 }
 export const weekTimes=(list,todayIndex)=>weekOverview(list,todayIndex).times
 export const minutes=(p,k,d)=>sum((p.weeks[k]||[]).filter(l=>l.done.includes(d)),l=>actual(l,d))+sum(sessions(p,k,d).filter(c=>c.attended.includes(k)),c=>c.end-c.start)
+const overlaps=(a,b)=>a.day===b.day&&a.start<b.end&&b.start<a.end
 export function conflicts(a,b){
- if(a.day!==b.day||a.start>=b.end||b.start>=a.end)return false
- let k=a.first>b.first?a.first:b.first
- while((!a.last||a.last>=k)&&(!b.last||b.last>=k)){
-  if(occurs(a,k)&&occurs(b,k))return true
-  k=add(k,7)
+ const first=a.first>b.first?a.first:b.first
+ const last=!a.last?b.last:!b.last?a.last:a.last<b.last?a.last:b.last
+ if(last&&first>last)return false
+ // Check exceptional weeks even when the regular time slots do not overlap.
+ const changes=new Set([...Object.keys(a.overrides||{}),...Object.keys(b.overrides||{})])
+ for(const w of changes){
+  if(occurs(a,w)&&occurs(b,w)&&overlaps(sessionAt(a,w),sessionAt(b,w)))return true
+ }
+ if(!overlaps(a,b))return false
+ // Beyond the finite set of exceptions the first shared week conflicts.
+ for(let w=first;!last||w<=last;w=add(w,7)){
+  if(!changes.has(w)&&occurs(a,w)&&occurs(b,w))return true
  }
  return false
 }
-export function schedule(p,k,id,slots,future){
+const validDay=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d$/.test(s)&&Number.isFinite(stamp(s))&&add(s,0)===s
+export function courseSpan(first,from,until,day){
+ assert(validDay(from),'请选择起始日期。')
+ assert(!until||validDay(until)&&until>=from,'结束日期不能早于起始日期。')
+ let start=firstOf(from,first),last=until?firstOf(until,first):undefined
+ if(add(start,day)<from)start=add(start,7)
+ if(last&&add(last,day)>until)last=add(last,-7)
+ assert(!last||start<=last,'这段日期内没有所选的上课日，请调整日期或星期。')
+ return {first:start,last,from,until:until||undefined,repeat:true}
+}
+function slotFields(s){
+ const {title,day,start,end,subject,icon}=s
+ assert(title.trim()&&title.trim().length<=160,'请填写课程名称。')
+ assert(int(day,0,6)&&int(start,0,1438)&&int(end,start+1,1439),'结束时间要晚于开始时间，且在同一天。')
+ return {title:title.trim(),day,start,end,subject,icon}
+}
+function ensureFree(list,c){
+ const clash=list.find(o=>o.id!==c.id&&conflicts(o,c))
+ assert(!clash,'上课时间与「'+clash?.title+'」重叠，请调整日期或时间。')
+}
+// A one-week adjustment stays on the same series ID, including attendance.
+// Only an explicit confirmation can remove attendance when cancelling or
+// moving an already recorded session to a date in the future.
+export function changeSession(p,k,id,action,slot,{today=localDay(),revoke=false}={}){
+ const i=p.clubs.findIndex(c=>c.id===id)
+ assert(i>=0&&scheduled(p.clubs[i],k),'请重新打开课表。')
+ const c=structuredClone(p.clubs[i])
+ if(action==='pause')c.paused=[...new Set([...(c.paused||[]),k])]
+ else if(action==='resume')c.paused=(c.paused||[]).filter(w=>w!==k)
+ else if(action==='reset'){if(c.overrides)delete c.overrides[k]}
+ else{
+  if(action==='reschedule'&&pausedAt(c,k))c.paused=c.paused.filter(w=>w!==k)
+  else assert(action==='change'&&occurs(c,k),'请先恢复本周课程。')
+  c.overrides??={}
+  const value=slotFields(slot)
+  if(Object.keys(value).every(key=>value[key]===c[key]))delete c.overrides[k]
+  else c.overrides[k]=value
+ }
+ if(c.attended.includes(k)&&(!occurs(c,k)||add(k,sessionAt(c,k).day)>today)){
+  assert(revoke,'请先确认撤回这节课的出勤。')
+  c.attended=c.attended.filter(w=>w!==k)
+ }
+ ensureFree(p.clubs,c)
+ p.clubs[i]=c
+ return sessionAt(c,k)
+}
+function trimWeeks(c){
+ const within=w=>w>=c.first&&(!c.last||w<=c.last)
+ for(const key of ['exceptions','attended','paused'])if(c[key])c[key]=c[key].filter(within)
+ if(c.overrides)for(const w of Object.keys(c.overrides))if(!within(w))delete c.overrides[w]
+ return c
+}
+export function schedule(p,k,id,slots,future,options={}){
  const list=structuredClone(p.clubs),prev=list.find(c=>c.id===id)
- assert(!id||prev&&occurs(prev,k),'请重新打开课表。')
- let exceptions=[]
+ assert(!id||prev&&scheduled(prev,k),'请重新打开课表。')
+ const whole=!!prev&&future&&options.whole
+ const from=options.from||k,until=options.until||undefined
+ if(prev&&!future&&slots.length){
+  const draft={clubs:list},index=Math.max(0,slots.findIndex(s=>s.day===sessionAt(prev,k).day))
+  changeSession(draft,k,id,'change',slots[index],options)
+  const extra=slots.filter((_,i)=>i!==index)
+  if(extra.length)schedule(draft,k,null,extra,false)
+  p.clubs=draft.clubs
+  return k
+ }
  if(prev){
-  assert(!prev.attended.some(w=>future?w>=k:w===k),'所选范围已有上课记录，请先撤回，或从下一周调整。')
-  if(future||prev.first===prev.last){
-   exceptions=prev.exceptions.filter(w=>w>k)
-   if(prev.first===k)list.splice(list.indexOf(prev),1)
-   else prev.last=add(k,-7)
-  }else prev.exceptions.push(k)
+  if(!slots.length)assert(!prev.attended.some(w=>future?whole||w>=k:w===k),'删除会移除出勤，请先撤回对应记录。')
+  if(!future&&prev.first!==prev.last){
+   prev.exceptions.push(k)
+   p.clubs=list
+   return k
+  }
+  list.splice(list.indexOf(prev),1)
+  if(!whole&&prev.first<k){
+   list.push(trimWeeks({...structuredClone(prev),id:uid(),last:add(k,-7),until:add(k,-1)}))
+  }
  }
- for(const s of slots){
-  const c={...s,id:uid(),title:s.title.trim(),first:k,last:future?p.clubs.find(x=>x.id===id)?.last:k,attended:[],exceptions:future?[...exceptions]:[]}
-  assert(c.title&&c.title.length<=40,'请填写课程名称。')
-  assert(int(c.day,0,6)&&int(c.start,0,1438)&&int(c.end,c.start+1,1439),'结束时间要晚于开始时间，且在同一天。')
-  const clash=list.find(o=>conflicts(o,c))
-  assert(!clash,'上课时间与「'+clash?.title+'」重叠，请调整日期或时间。')
-  list.push(c)
+ assert(!future||!prev||whole||from>=k,'起始日期早于本周，请选择整个周期。')
+ const added=slots.map(s=>({
+  ...slotFields(s),id:uid(),attended:[],exceptions:[],
+  ...(future?courseSpan(p.first,from,until,s.day):{first:k,last:k})
+ }))
+ if(prev&&added.length){
+  const next=added.find(c=>c.day===prev.day)||added[0]
+  next.id=prev.id
+  const affected=w=>whole||w>=k
+  next.exceptions=prev.exceptions.filter(affected)
+  next.paused=(prev.paused||[]).filter(affected)
+  next.overrides=Object.fromEntries(Object.entries(prev.overrides||{}).filter(([w])=>affected(w)))
+  trimWeeks(next)
+  for(const w of prev.attended.filter(affected)){
+   const actual=slotFields(sessionAt(prev,w))
+   if(occurs(next,w)){
+    next.attended.push(w)
+    next.overrides[w]=actual
+   }else{
+    // Retain the actual session even if a shorter term no longer includes it.
+    list.push({...actual,id:uid(),first:w,last:w,attended:[w],exceptions:[]})
+   }
+  }
  }
+ for(const c of added){ensureFree(list,c);list.push(c)}
  p.clubs=list
+ return added.map(c=>c.first).sort()[0]||k
 }
 export function attend(c,k,today){
- assert(occurs(c,k)&&add(k,c.day)<=today,'这节课还没到。')
+ assert(occurs(c,k)&&add(k,sessionAt(c,k).day)<=today,'这节课还没到。')
  if(c.attended.includes(k))c.attended=c.attended.filter(w=>w!==k)
  else c.attended.push(k)
 }
@@ -329,7 +427,14 @@ export function validate(p){
  }
  p.clubs??=[];p.rollovers??=[];p.rewardDeck??=[];p.trades??=[]
  assert(Array.isArray(p.clubs)&&unique(p.rollovers,date)&&Array.isArray(p.rewardDeck)&&Array.isArray(p.trades))
- for(const c of p.clubs)assert(id(c.id)&&validSubject(c)&&str(c.title,160)&&c.title.trim()&&int(c.day,0,6)&&int(c.start,0,1438)&&int(c.end,c.start+1,1439)&&int(c.icon,0,11)&&date(c.first)&&(!c.last||date(c.last))&&unique(c.exceptions,date)&&unique(c.attended,date))
+ const validSlot=c=>c&&validSubject(c)&&str(c.title,160)&&c.title.trim()&&int(c.day,0,6)&&int(c.start,0,1438)&&int(c.end,c.start+1,1439)&&int(c.icon,0,11)
+ for(const c of p.clubs){
+  assert(id(c.id)&&validSlot(c)&&date(c.first)&&(!c.last||date(c.last))&&unique(c.exceptions,date)&&unique(c.attended,date))
+  assert((!c.from||validDay(c.from))&&(!c.until||validDay(c.until))&&(c.repeat===undefined||typeof c.repeat==='boolean'))
+  if(c.paused!==undefined)assert(unique(c.paused,w=>date(w)&&!c.attended.includes(w)))
+  if(c.overrides!==undefined)assert(c.overrides&&typeof c.overrides==='object'&&!Array.isArray(c.overrides)
+   &&Object.entries(c.overrides).every(([w,s])=>date(w)&&validSlot(s)&&Object.keys(s).every(key=>['title','day','start','end','subject','icon'].includes(key))))
+ }
  if(p.edition!==5){
   assert([undefined,1,2,3,4].includes(p.edition))
   const n=p.edition>=3?marks(p):0;p.rewardDeck=p.rewardDeck.slice(0,n);p.trades=p.trades.filter(t=>t.at<=n);p.edition=5
