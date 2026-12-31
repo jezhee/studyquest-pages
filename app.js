@@ -1,6 +1,6 @@
 import {loadFamily,saveFamily,watch,standalone,installation,legacyKey} from './storage.js'
 import {icons,items} from './catalog.js'
-import {subjects,subjectOf,suggestSubject,subjectMinutes,studyStats,statsRange,initialMinutes,ranks,families,kinds,limits,odds,costs,localDay,pad,add,diff,weekday,firstOf,uid,norm,template,blank,copyTo,left,backlog,roll,priority,sum,agenda,board,reorder,assert,toggle,sessions,actual,minutes,schedule,attend,marks,byId,prepare,exchange,validate} from './planner.js'
+import {subjects,subjectOf,suggestSubject,subjectMinutes,studyStats,statsRange,initialMinutes,ranks,families,kinds,limits,odds,costs,localDay,pad,add,diff,weekday,firstOf,uid,norm,template,blank,copyTo,left,backlog,roll,priority,sum,agenda,board,reorder,assert,toggle,sessions,actual,weekTimes,minutes,schedule,attend,marks,byId,prepare,exchange,validate} from './planner.js'
 const $=s=>document.querySelector(s), app=$('#app'),modal=$('#modal'),file=$('#import')
 const reduce=matchMedia('(prefers-reduced-motion: reduce)')
 const I=(name,size=21)=>`<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]||''}</svg>`
@@ -233,7 +233,7 @@ function home(){
  <div class="stars">今日 ${a.stars}/${a.targets} <div style="--num:${Math.min(8,a.targets)||1}">${loop(Math.min(a.targets,24),i=>`<span class="${i<a.stars?'lit':''}">${I('star',19)}</span>`)}</div>${a.extra?'额外 +'+a.extra:''}</div>
  <p>本周已完成 ${a.completed} / ${a.total} 次 ${cs.length?'　·　已上 '+(cs.length-pending.length)+' 节课':''}</p></div>${reader}</div>
  ${btn('week','<b>'+I('sparkles')+'林克说</b><span>'+tip+'</span>'+I('chevron-right',18),'tip')}
- ${cs.length?`<section><h2>今日兴趣班<small>已上 ${cs.length-pending.length}/${cs.length} 节　·　共 ${sum(cs,c=>c.end-c.start)} 分钟</small></h2>${cs.map(course).join('')}</section>`:''}
+ ${cs.length?`<section><h2>今日兴趣班<small>${cs.length} 节　·　共 ${sum(cs,c=>c.end-c.start)} 分钟</small></h2>${cs.map(course).join('')}</section>`:''}
  ${!ls.length?empty():''}${group('今日目标',a.due)}${group('今日已完成',a.checked)}${group('自由安排',a.flex)}`
 }
 function card(l,d){
@@ -250,6 +250,7 @@ function round(id,d,done,name,isClub=false){
 }
 function course(c){
  const done=c.attended.includes(k)
+ if(tab==='today')return `<article class="task course today-course">${badge(c)}<b>${escape(c.title)}</b><span>${hours(c)}</span><small>${c.end-c.start} 分钟</small></article>`
  return `<article class="task course ${done?'attended':''}">${btn('course:'+c.id,badge(c)+`<span class="details"><b>${escape(c.title)}</b><small>${hours(c)}　·　${c.end-c.start} 分钟${tab==='week'?'　·　'+(c.first===c.last?'单次':'每周'):''}</small></span>`+I('chevron-right',18),'taskinfo','编辑'+c.title)}${round(c.id,c.day,done,c.title,true)}</article>`
 }
 function empty(){
@@ -264,23 +265,35 @@ function weeklyTask(l){
   <span class="week-progress" aria-hidden="true">${bar}</span></span>`,
   'taskinfo','编辑'+l.name+'，每周目标 '+l.goal+' 次，已完成 '+count+' 次')
 }
+function weekHeader(){
+ const tabs=[['plan','作业计划'],['club','兴趣班'],['day','每日回顾']]
+ const compact=date=>Number(date.slice(5,7))+'.'+Number(date.slice(8))
+ const label=k===current?range(k):k.slice(0,4)+'.'+compact(k)+' – '+compact(add(k,6))
+ const action=sub==='plan'?btn('copy',I('copy',18)+'复制任务','primary'):sub==='club'?btn('new',I('plus',18)+'安排兴趣班','primary'):''
+ return `<div class="weekhead">
+ <div class="week-tabs" role="group" aria-label="周计划视图">${tabs.map(([id,title])=>`<button type="button" data-do="sub:${id}" aria-pressed="${id===sub}">${title}</button>`).join('')}</div>
+ <div class="week-picker">${btn('prev',I('chevron-left'),'white','上一周')}<b aria-live="polite">${label}</b>${btn('next',I('chevron-right'),'white','下一周')}${k===current?'<span>本周</span>':btn('now','回本周','soft')}</div>
+ <div class="week-action">${action}</div></div>`
+}
 function week(){
- const ls=list(),a=agenda(ls,index()),cs=sessions(p,k)
- const head=`<div class="weekhead"><div>${btn('prev',I('chevron-left'),'white','上一周')}<div><small>${k.slice(0,4)} 年 · ${k===current?'本周':k>current?'未来计划':'历史计划'}</small><h2>${range(k)}</h2></div>${btn('next',I('chevron-right'),'white','下一周')}${k!==current?btn('now','回本周','soft'):''}</div>
- <div class="segments">${['作业计划','兴趣班','每日回顾'].map((s,i)=>btn('sub:'+['plan','club','day'][i],s,sub===['plan','club','day'][i]?'active':'')).join('')}</div></div>`
+ const ls=list(),cs=sessions(p,k),head=weekHeader()
  const days=fn=>loop(7,d=>fn(d,add(k,d)))
- if(sub==='club')return head+`<div class="weekline"><b>本周已上 ${cs.filter(c=>c.attended.includes(k)).length} / ${cs.length} 节</b>${btn('new',I('plus')+'安排兴趣班','primary')}</div><div class="clubgrid">${days((d,date)=>`<section><h2>周${daytext(date)} <small>${short(date)}</small></h2>${sessions(p,k,d).map(course).join('')||btn('newclub:'+d,I('plus')+'添加课程','soft wide')}</section>`)}</div>`
+ const dayLabel=date=>'周'+daytext(date)+' '+Number(date.slice(8))
+ if(sub==='club')return head+`<div class="club-count">已上 ${cs.filter(c=>c.attended.includes(k)).length} / ${cs.length} 节</div><div class="clubgrid">${days((d,date)=>`<section><h2>周${daytext(date)} <small>${short(date)}</small></h2>${sessions(p,k,d).map(course).join('')||btn('newclub:'+d,I('plus')+'添加课程','soft wide')}</section>`)}</div>`
  if(sub==='day'){
   const date=add(k,day),logs=ls.filter(l=>l.done.includes(day)),courses=sessions(p,k,day)
-  return head+`${timeBySubject()}<div class="datepick">${days((d,date)=>btn('day:'+d,'周'+daytext(date)+'<br>'+Number(date.slice(8)),day===d?'primary':'white'))}</div><section><h2>${short(date)} · 已记录 ${minutes(p,k,day)} 分钟</h2>${courses.map(course).join('')}${logs.map(l=>`<article class="task review">${badge(l)}<div class="details"><b>${escape(l.name)}</b><small>${kinds[l.typeCode]} · ${duration(actual(l,day))}</small><p>${escape(summary(l.logs?.[day]))}</p></div>${hasLog(l.logs?.[day]?.type||l.typeCode)?btn('log:'+l.id+':'+day,I('square-pen')+'记录','soft'):''}${round(l.id,day,true,l.name)}</article>`).join('')||'<p class="muted">这一天还没有作业打卡。</p>'}</section>`
+  return head+`${timeBySubject()}<div class="datepick">${days((d,date)=>btn('day:'+d,dayLabel(date),day===d?'primary':'white'))}</div><section><h2>${short(date)} · 已记录 ${minutes(p,k,day)} 分钟</h2>${courses.map(course).join('')}${logs.map(l=>`<article class="task review">${badge(l)}<div class="details"><b>${escape(l.name)}</b><small>${kinds[l.typeCode]} · ${duration(actual(l,day))}</small><p>${escape(summary(l.logs?.[day]))}</p></div>${hasLog(l.logs?.[day]?.type||l.typeCode)?btn('log:'+l.id+':'+day,I('square-pen')+'记录','soft'):''}${round(l.id,day,true,l.name)}</article>`).join('')||'<p class="muted">这一天还没有作业打卡。</p>'}</section>`
  }
- return head+`<div class="weekline"><b>本周已完成 ${a.completed} / ${a.total} 次</b>${btn('copy',I('copy',18)+'复制任务','primary')}</div>${ls.length?`<div class="tablewrap"><table><thead><tr><th>任务 · 每周目标</th>${days((d,date)=>`<th class="${date===today?'today':''}">周${daytext(date)}<br>${Number(date.slice(8))}</th>`)}</tr>
- <tr class="work-time"><th scope="row">作业用时（分钟）</th>${days((d,date)=>`<th class="${date===today?'today':''}">${sum(ls.filter(l=>l.done.includes(d)),l=>actual(l,d))}</th>`)}</tr></thead><tbody>
+ if(!ls.length)return head+empty()
+ const times=weekTimes(ls,index()),a=agenda(ls,index())
+ const timeRow=(key,label,cls)=>`<tr class="${cls}"><th scope="row">${label}<small>（分钟）</small></th>${days((d,date)=>`<th class="${date===today?'today ':''}${key==='actual'&&times[d].estimated?'estimated':''}">${times[d][key]}</th>`)}</tr>`
+ return head+`<div class="tablewrap"><table aria-label="每周作业计划"><thead><tr class="week-dates"><th scope="col">任务 <span>已完成 ${a.completed}/${a.total} 次</span></th>${days((d,date)=>`<th scope="col" class="${date===today?'today':''}">${dayLabel(date)}</th>`)}</tr>
+ ${timeRow('actual','实际用时','work-time')}${timeRow('planned','计划用时','plan-time')}</thead><tbody>
  ${board(ls).map(l=>`<tr data-lesson="${l.id}" class="${left(l)?'':'achieved'}"><td>${weeklyTask(l)}</td>
  ${days((d,date)=>{const done=l.done.includes(d),s=l.suggested.includes(d)
  return '<td class="'+(date===today?'today':'')+'">'+btn('mark:'+l.id+':'+d,(done?I('check',18):'')+holdRing,'cell hold '+(done?'checked':s?'suggested':''),l.name+' 周'+daytext(date)+(done?' 已完成':s?' 建议日':' 打卡'),date>today||!done&&!left(l))+'</td>'})}</tr>`).join('')}</tbody>
  </table></div>
- <div class="legend"><i class="cell suggested"></i>建议日<i class="cell checked">${I('check',14)}</i>已完成</div>`:empty()}`
+ <div class="legend"><i class="cell suggested"></i>建议日<i class="cell checked">${I('check',14)}</i>已完成${times.some(t=>t.estimated)?'<span>≈ 表示部分任务按预计用时计算</span>':''}</div>`
 }
 
 function choices(name,options,value,multi=false,cls='',disabled=[]){
@@ -401,7 +414,7 @@ file.onchange=async()=>{
 }
 function settings(){
 
- show('settings','林克伴读 · 1.2.0',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
+ show('settings','林克伴读 · 1.2.1',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
  <h3>计划和收藏</h3>${note(''+(standalone?'本机独立存储 · 记录保存在主屏幕 App 内，与 Safari 网页分开。换机或移除 App 前请手动导出。':'当前是浏览器测试环境。清除浏览器数据会删除这里的记录，请在 iPad 主屏幕 App 里正式使用。')+'')}
  <div class="actions">${btn('export',I('download')+'导出备份','primary')+btn('import',I('upload')+'导入备份','soft')}</div>
 

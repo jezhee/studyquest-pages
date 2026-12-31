@@ -141,6 +141,26 @@ export function toggle(l,k,d,today,entry){
 export const occurs=(c,k)=>c.first<=k&&(!c.last||c.last>=k)&&!c.exceptions.includes(k)
 export const sessions=(p,k,d)=>p.clubs.filter(c=>occurs(c,k)&&(d==null||c.day===d)).sort((a,b)=>a.day-b.day||a.start-b.start)
 export const actual=(l,d)=>l.logs?.[d]?.minutes??l.minutes
+// Recreate each day's targets from earlier check-ins. For future dates,
+// assume today's and subsequent targets are met to avoid projecting the
+// same missed assignment on every remaining day.
+export function weekTimes(list,todayIndex){
+ const days=Array.from({length:7},()=>({actual:0,planned:0,estimated:false}))
+ for(const task of list){
+  const forecast={...task,done:[...task.done]}
+  for(let d=0;d<7;d++){
+   const row=days[d],done=task.done.includes(d)
+   if(done){
+    row.actual+=actual(task,d)
+    if(task.minutes&&!task.logs?.[d]?.minutes)row.estimated=true
+   }
+   if(!target(forecast,d))continue
+   row.planned+=task.minutes
+   if(!done&&d>=todayIndex)forecast.done.push(d)
+  }
+ }
+ return days
+}
 export const minutes=(p,k,d)=>sum((p.weeks[k]||[]).filter(l=>l.done.includes(d)),l=>actual(l,d))+sum(sessions(p,k,d).filter(c=>c.attended.includes(k)),c=>c.end-c.start)
 export function conflicts(a,b){
  if(a.day!==b.day||a.start>=b.end||b.start>=a.end)return false
