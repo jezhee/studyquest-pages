@@ -1,0 +1,214 @@
+import {items, examples} from './catalog.js'
+export const kinds={homework:'作业',reading:'阅读',study:'自学',other:'其他'}
+export const ranks=['普通','稀有','史诗','传说'], families=['近战','远射','防具','生灵']
+export const limits=[5,9,20,40], odds=[60,26,10,4], costs=[3,9,27,81]
+export const pad=n=>String(n).padStart(2,'0')
+export const localDay=(d=new Date())=>[d.getFullYear(),pad(d.getMonth()+1),pad(d.getDate())].join('-')
+const stamp=k=>Date.parse(k+'T12:00:00Z')
+export const add=(key,n)=>new Date(stamp(key)+86400000*n).toISOString().slice(0,10)
+export const diff=(a,b)=>(stamp(a)-stamp(b))/86400000
+export const weekday=k=>new Date(stamp(k)).getUTCDay()
+export const firstOf=(key,first)=>add(key,-((weekday(key)+8-first)%7))
+export const uid=()=>crypto.randomUUID()
+export const norm=name=>name.normalize('NFKC').replace(/\s/g,'').toLowerCase()
+export const legacy=name=>/阅读|晨读|绘本|读书|^raz$|^ng$/i.test(name)?'reading':/自学|预习|复习|自习/.test(name)?'study':/跳绳|整理|听力|录音|单词|词汇/.test(name)?'other':'homework'
+export const template=first=>examples.map(([name,minutes,goal,icon,days])=>({id:uid(),name,minutes,goal,icon,suggested:days.map(x=>(x+7-first)%7),done:[],typeCode:legacy(name)}))
+export const blank=first=>({edition:5,first,weeks:{},rollovers:[],rewardDeck:[],trades:[],clubs:[]})
+export const cloneLesson=({name,minutes,goal,icon,suggested,typeCode})=>({id:uid(),name,minutes,goal,icon,suggested:[...suggested],typeCode,done:[]})
+export function copyTo(p,key,list){
+ const dest=p.weeks[key]??=[], names=new Set(dest.map(l=>norm(l.name)))
+ let count=0
+ for(const l of list)if(!names.has(norm(l.name))){names.add(norm(l.name));dest.push(cloneLesson(l));count++}
+ return count
+}
+export const left=l=>l.goal-l.done.length
+const needed=(l,i)=>l.goal-l.done.filter(d=>d<i).length
+export function backlog(l,i){
+ let n=l.carryIn||0
+ for(let d=0;d<i;d++){if(l.suggested.includes(d))n++;if(l.done.includes(d))n=Math.max(n-1,0)}
+ return Math.min(n,needed(l,i))
+}
+export function roll(p,k){
+ if(p.rollovers.includes(k))return
+ const list=p.weeks[k]??=[]
+ for(const l of p.weeks[add(k,-7)]||[]){
+  const due=backlog(l,7)
+  if(!due)continue
+  const match=list.find(t=>norm(t.name)===norm(l.name))
+  if(match) match.carryIn=Math.min(match.goal,due)
+  else list.push({...cloneLesson(l),goal:due,carryIn:due,suggested:[]})
+ }
+ p.rollovers.push(k)
+}
+export const target=(l,i)=>needed(l,i)>0&&(needed(l,i)>=7-i||l.suggested.includes(i)||backlog(l,i)>0)
+export const priority=(l,i)=>l.done.includes(i)?4:left(l)<=0?5:left(l)===7-i?0:left(l)>7-i?1:target(l,i)?2:3
+export const sum=(list,fn)=>list.reduce((n,x)=>n+fn(x),0)
+export function agenda(list,i){
+ const groups=Array.from({length:6},()=>[])
+ for(const t of list)groups[priority(t,i)].push(t)
+ const [daily,behind,planned,flex,checked]=groups, due=[...daily,...behind,...planned]
+ const stars=checked.filter(t=>target(t,i)).length
+ return {daily,behind,planned,flex,checked,due,stars,extra:checked.length-stars,targets:stars+due.length,total:sum(list,t=>t.goal),completed:sum(list,t=>t.done.length)}
+}
+export const board=list=>[...list.filter(left),...list.filter(l=>!left(l))]
+export function assert(ok,message='备份中的数据不完整，请检查文件。'){if(!ok)throw Error(message)}
+const int=(x,min,max)=>Number.isInteger(x)&&x>=min&&x<=max
+export function toggle(l,k,d,today,entry){
+ assert(int(d,0,6)&&add(k,d)<=today,'还没到这一天。')
+ if(l.done.includes(d)){l.done=l.done.filter(n=>n!==d);if(l.logs)delete l.logs[d];return false}
+ assert(left(l)>0,'已完成本周目标。')
+ l.done.push(d)
+ if(entry)(l.logs??={})[d]=entry
+ return true
+}
+export const occurs=(c,k)=>c.first<=k&&(!c.last||c.last>=k)&&!c.exceptions.includes(k)
+export const sessions=(p,k,d)=>p.clubs.filter(c=>occurs(c,k)&&(d==null||c.day===d)).sort((a,b)=>a.day-b.day||a.start-b.start)
+export const actual=(l,d)=>l.logs?.[d]?.minutes??l.minutes
+export const minutes=(p,k,d)=>sum((p.weeks[k]||[]).filter(l=>l.done.includes(d)),l=>actual(l,d))+sum(sessions(p,k,d).filter(c=>c.attended.includes(k)),c=>c.end-c.start)
+export function conflicts(a,b){
+ if(a.day!==b.day||a.start>=b.end||b.start>=a.end)return false
+ let k=a.first>b.first?a.first:b.first
+ while((!a.last||a.last>=k)&&(!b.last||b.last>=k)){
+  if(occurs(a,k)&&occurs(b,k))return true
+  k=add(k,7)
+ }
+ return false
+}
+export function schedule(p,k,id,slots,future){
+ const list=structuredClone(p.clubs),prev=list.find(c=>c.id===id)
+ assert(!id||prev&&occurs(prev,k),'请重新打开课表。')
+ let exceptions=[]
+ if(prev){
+  assert(!prev.attended.some(w=>future?w>=k:w===k),'所选范围已有上课记录，请先撤回，或从下一周调整。')
+  if(future||prev.first===prev.last){
+   exceptions=prev.exceptions.filter(w=>w>k)
+   if(prev.first===k)list.splice(list.indexOf(prev),1)
+   else prev.last=add(k,-7)
+  }else prev.exceptions.push(k)
+ }
+ for(const s of slots){
+  const c={...s,id:uid(),title:s.title.trim(),first:k,last:future?p.clubs.find(x=>x.id===id)?.last:k,attended:[],exceptions:future?[...exceptions]:[]}
+  assert(c.title&&c.title.length<=40,'请填写课程名称。')
+  assert(int(c.day,0,6)&&int(c.start,0,1438)&&int(c.end,c.start+1,1439),'结束时间要晚于开始时间，且在同一天。')
+  const clash=list.find(o=>conflicts(o,c))
+  assert(!clash,'上课时间与「'+clash?.title+'」重叠，请调整日期或时间。')
+  list.push(c)
+ }
+ p.clubs=list
+}
+export function attend(c,k,today){
+ assert(occurs(c,k)&&add(k,c.day)<=today,'这节课还没到。')
+ if(c.attended.includes(k))c.attended=c.attended.filter(w=>w!==k)
+ else c.attended.push(k)
+}
+export const marks=p=>sum(Object.values(p.weeks),ls=>sum(ls,l=>l.done.length))
+export const byId=new Map(items.map(t=>[t.id,t]))
+export const perRank=ranks.map((_,r)=>items.filter(t=>t.rank===r))
+export function draw(miss,random=Math.random){
+ let r=3
+ while(r>=0&&miss[r]<limits[r])r--
+ const pity=r>=0
+ if(!pity){const x=random()*100;r=x<60?0:x<86?1:x<96?2:3}
+ const pool=perRank[r]
+ return (pity?20000:10000)+10*pool[Math.floor(random()*pool.length)].id+Math.floor(random()*9)
+}
+export function decode(n){
+ const item=byId.get(Math.floor((n%10000)/10))
+ if(int(n,10000,29999)&&item&&n%10<9)return {item,cell:n%10,pity:n>=20000}
+}
+const oldOrder=[4,1,7,3,5,0,8,2,6]
+export class Book {
+ constructor(){this.number=1;this.miss=[0,0,0,0];this.reset()}
+ reset(){
+  this.progress=this.completed=0
+  this.stock=families.map(()=>[0,0,0,0]);this.pieces=items.map(()=>new Set());this.draws=[0,0,0,0]
+ }
+ get spares(){return sum(this.stock,row=>sum(row,n=>n))}
+ cells(t){return this.pieces[t.art]}
+ light(t,cell){
+  if(this.cells(t).has(cell))return
+  this.cells(t).add(cell);this.progress++
+  if(this.cells(t).size===9)this.completed++
+ }
+ legacy(n){
+  if(n>=0)return byId.get(n)
+  let r=-1-n,index=this.draws[r]++,step=r===0?12:9,pool=perRank[r],t=pool[Math.floor(index/step)]
+  if(t&&(index%step>=9||this.cells(t).size<9))return t
+  let missing=pool.find(x=>this.cells(x).size<9)
+  if(missing)return missing
+  let f=families.map((_,i)=>i).filter(i=>items.some(x=>x.family===i&&x.rank>r&&this.cells(x).size<9))
+  return pool.find(x=>x.family===(f.length?f[index%f.length]:index%4))
+ }
+ receive(n){
+  if(this.progress===360){this.number++;this.reset()}
+  let shard=decode(n)
+  if(shard)this.miss=this.miss.map((x,r)=>shard.item.rank===r?0:x+1)
+  else {const item=this.legacy(n);assert(item);shard={item,cell:oldOrder[Math.min(8,this.cells(item).size)]}}
+  const {item:t,cell}=shard
+  this.latest=shard;this.duplicate=this.cells(t).has(cell)
+  if(this.duplicate)this.stock[t.family][t.rank]++
+  else this.light(t,cell)
+ }
+ offer(t,cell,source){
+  const cost=costs[t.rank-source]
+  return cost&&int(cell,0,8)&&!this.cells(t).has(cell)&&this.stock[t.family][source]>=cost?cost:0
+ }
+ redeem({target,spend,cell}){
+  const t=byId.get(target),source=spend.findIndex(n=>n>0)
+  if(!t||source<0||spend.some((n,i)=>!int(n,0,this.stock[t.family][i])))return false
+  if(cell==null)cell=oldOrder[this.cells(t).size]
+  else if(this.offer(t,cell,source)!==spend[source]||spend.some((n,i)=>n&&i!==source))return false
+  if(cell==null||this.cells(t).has(cell))return false
+  spend.forEach((n,i)=>this.stock[t.family][i]-=n);this.light(t,cell)
+  return true
+ }
+}
+export function prepare(p,random=Math.random){
+ const count=marks(p),book=new Book()
+ let i=0
+ for(let at=1;at<=count;at++){
+  if(at>p.rewardDeck.length)p.rewardDeck.push(draw(book.miss,random))
+  book.receive(p.rewardDeck[at-1])
+  while(i<p.trades.length&&p.trades[i].at===at)book.redeem(p.trades[i++])
+ }
+ return book
+}
+export function exchange(p,t,cell,source){
+ const cost=prepare(p).offer(t,cell,source),at=marks(p)
+ assert(cost,'碎片不足或已点亮。')
+ p.trades=p.trades.filter(tr=>tr.at<=at)
+ p.trades.push({at,target:t.id,spend:ranks.map((_,i)=>i===source?cost:0),cell})
+}
+export function validate(p){
+ assert(p&&[2,7].includes(p.first)&&p.weeks&&typeof p.weeks==='object'&&!Array.isArray(p.weeks))
+ const date=k=>typeof k==='string'&&/^\d{4}-\d\d-\d\d$/.test(k)&&Number.isFinite(stamp(k))&&firstOf(k,p.first)===k
+ const unique=(arr,fn)=>Array.isArray(arr)&&arr.every(fn)&&arr.length===new Set(arr).size
+ const days=a=>unique(a,d=>int(d,0,6))
+ const ids=new Set(),id=x=>typeof x==='string'&&/^[\w-]{1,80}$/.test(x)&&!ids.has(x)&&ids.add(x)
+ const str=(s,n)=>typeof s==='string'&&s.length<=n
+ for(const [key,list] of Object.entries(p.weeks)){
+  assert(date(key)&&Array.isArray(list))
+  for(const l of list){
+   assert(id(l.id)&&str(l.name,128)&&l.name.trim()&&int(l.goal,1,7)&&int(l.icon,0,11)&&int(l.minutes,0,300)&&days(l.done)&&days(l.suggested)&&left(l)>=0&&int(l.carryIn??0,0,7))
+   if(!Object.hasOwn(kinds,l.typeCode))l.typeCode=legacy(l.name)
+   if(l.logs)for(const [d,e] of Object.entries(l.logs)){
+    assert(l.done.includes(Number(d))&&['reading','study'].includes(e.type)&&str(e.book??'',400)&&str(e.note??'',2000)&&int(e.minutes??1,1,1440)&&int(e.pages??1,1,9999))
+   }
+  }
+ }
+ p.clubs??=[];p.rollovers??=[];p.rewardDeck??=[];p.trades??=[]
+ assert(Array.isArray(p.clubs)&&unique(p.rollovers,date)&&Array.isArray(p.rewardDeck)&&Array.isArray(p.trades))
+ for(const c of p.clubs)assert(id(c.id)&&str(c.title,160)&&c.title.trim()&&int(c.day,0,6)&&int(c.start,0,1438)&&int(c.end,c.start+1,1439)&&int(c.icon,0,11)&&date(c.first)&&(!c.last||date(c.last))&&unique(c.exceptions,date)&&unique(c.attended,date))
+ if(p.edition!==5){
+  assert([undefined,1,2,3,4].includes(p.edition))
+  const n=p.edition>=3?marks(p):0;p.rewardDeck=p.rewardDeck.slice(0,n);p.trades=p.trades.filter(t=>t.at<=n);p.edition=5
+ }
+ assert(p.rewardDeck.every(n=>decode(n)||int(n,-4,-1)||byId.has(n)))
+ p.trades.forEach((t,i)=>assert(int(t.at,p.trades[i-1]?.at??1,p.rewardDeck.length)&&byId.has(t.target)&&(t.cell==null||int(t.cell,0,8))&&Array.isArray(t.spend)&&t.spend.length===4&&t.spend.every(n=>int(n,0,999999))))
+ return p
+}
+
+// A zero estimate means no time limit. A saved measurement wins over later edits to the plan.
+export function initialMinutes(lesson,day){
+ return lesson.logs?.[day]?.minutes??(lesson.minutes||'')
+}

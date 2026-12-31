@@ -1,0 +1,504 @@
+import {loadFamily,saveFamily,watch,standalone,installation,legacyKey} from './storage.js'
+import {icons,items} from './catalog.js'
+import {initialMinutes,ranks,families,kinds,limits,odds,costs,localDay,pad,add,diff,weekday,firstOf,uid,norm,template,blank,copyTo,left,backlog,roll,priority,sum,agenda,board,assert,toggle,sessions,actual,minutes,schedule,attend,marks,byId,prepare,exchange,validate} from './planner.js'
+const $=s=>document.querySelector(s), app=$('#app'),modal=$('#modal'),file=$('#import')
+const reduce=matchMedia('(prefers-reduced-motion: reduce)')
+const I=(name,size=21)=>`<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]||''}</svg>`
+const escape=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+const btn=(action,label,cls='',title='',disabled=false)=>`<button type="button" data-do="${action}" class="${cls}" ${title?'aria-label="'+escape(title)+'"':''} ${disabled?'disabled':''}>${label}</button>`
+const select=(a,b)=>a===b?' selected':''
+const loop=(n,fn)=>Array.from({length:n},(_,i)=>fn(i)).join('')
+const symbols='book-a book-open earth book-text sigma palette mic backpack pencil-ruler music footprints star'.split(' ')
+const badge=n=>`<span class="badge b${n%8}">${I(symbols[n],24)}</span>`
+const daytext=k=>'日一二三四五六'[weekday(k)], short=k=>Number(k.slice(5,7))+'月'+Number(k.slice(8))+'日'
+const range=k=>short(k)+' – '+short(add(k,6)), time=n=>pad(Math.floor(n/60))+':'+pad(n%60)
+const hours=c=>time(c.start)+' – '+time(c.end)
+const duration=n=>n?n+' 分钟':'不限时'
+const hasLog=l=>['study','reading'].includes(l)
+const summary=e=>!e?'':[e.book?'《'+e.book+'》':'',e.pages?e.pages+' 页':'',e.minutes?e.minutes+' 分钟':'',e.note].filter(Boolean).join(' · ')
+const chime=new Audio()
+fetch('./Shard.wav').then(r=>r.blob()).then(b=>{chime.src=URL.createObjectURL(new Blob([b],{type:'audio/wav'}));chime.load()}).catch(()=>{chime.src='./Shard.wav'})
+let p,book,snapshot,today=localDay(),current,k,day,tab='today',sub='plan',first=7,rank=-1,previous=false,activeDialog='',onSave,decision,delAction,secondary,confirmBack,dispose,sound=true,cacheText='正在准备离线资源',toastTimer,broken=false
+const lesson=id=>p.weeks[k]?.find(t=>t.id===id), club=id=>p.clubs.find(c=>c.id===id)
+const list=()=>p.weeks[k]||[], index=()=>diff(today,k)
+function notice(s){
+ clearTimeout(toastTimer)
+ const el=modal.open?$('#modal .message'):$('#notice')
+ if(!el)return
+ el.textContent=s;el.hidden=false
+ toastTimer=setTimeout(()=>{el.hidden=true},3200)
+}
+function syncKey(){
+ current=firstOf(today,p.first)
+ k=current;day=index()
+}
+async function commit(data,reset=false){
+ assert(!installation,'请从主屏幕打开。')
+ validate(data)
+ const b=prepare(data),raw=JSON.stringify(data)
+ if(raw!==snapshot)await saveFamily(snapshot,raw,sound)
+ p=data;book=b;snapshot=raw;broken=false
+ if(reset){tab='today';sub='plan';previous=false;syncKey()}
+}
+async function mutate(fn){
+ const data=structuredClone(p)
+ fn(data)
+ await commit(data)
+ close();render()
+}
+async function start(data){
+ roll(data,firstOf(today,data.first))
+ await commit(data,true);close();render();scrollTo(0,0)
+ navigator.storage?.persist?.().catch(()=>{})
+}
+let saving=false
+async function refresh(){
+ if(installation){render();return}
+ try{
+  const row=await loadFamily()
+  snapshot=row?.raw??null
+  const old=!row&&localStorage.getItem(legacyKey)
+  sound=row?row.sound:localStorage.getItem('sq-sound')!=='off'
+  if(snapshot||old){
+   const data=validate(JSON.parse(snapshot||old))
+   roll(data,firstOf(today,data.first))
+   await commit(data,true)
+   if(old){localStorage.removeItem(legacyKey);localStorage.removeItem('sq-sound')}
+  }
+  render()
+ }catch{broken=true;p=null;render()}
+}
+function tick(){
+ if(localDay()===today||saving)return
+ today=localDay()
+ if(p){
+  const old=current;current=firstOf(today,p.first)
+  if(tab==='today'||k===old){k=current;day=index()}
+  guard(()=>mutate(data=>roll(data,current)))
+ }else render()
+}
+watch(async()=>{if(!saving&&!installation){close();await refresh();notice('已更新其他窗口的修改')}})
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick()})
+window.addEventListener('pageshow',tick);setInterval(tick,30000)
+function close(){
+ if(dispose){const fn=dispose;dispose=null;fn()}
+ modal.close();modal.innerHTML='';modal.className=''
+ activeDialog='';onSave=decision=delAction=secondary=confirmBack=null
+ document.body.classList.remove('locked')
+}
+function show(name,title,body,cls='',submit=''){
+ close();activeDialog=name
+ modal.className=cls
+ modal.innerHTML=`${title?`<header><h2>${title}</h2>${btn('close',I('x'),'plain','关闭')}</header>`:''}<form id="editor"><div class="inside">${body}</div><p class="message" hidden role="alert"></p>${submit?`<footer>${btn('close','取消','subtle')}<button class="primary" type="submit">${submit}</button></footer>`:''}</form>`
+ document.body.classList.add('locked');modal.showModal();modal.scrollTop=0
+}
+function confirmBox(title,body,ok,fn,extra,other,safe=false){
+ show('confirm',title,`<p class="explain">${body}</p>${extra?btn('secondary',extra,'soft wide'):''}<div class="actions">${btn('close','取消','subtle')+btn('yes',ok,safe?'primary':'danger')}</div>`,'small')
+ decision=fn;secondary=other
+}
+modal.addEventListener('cancel',e=>{e.preventDefault();activeDialog==='prize'?collect():close()})
+modal.addEventListener('submit',e=>{e.preventDefault();guard(()=>onSave?.(new FormData(e.target)))})
+async function guard(fn){
+ if(saving)return
+ if(localDay()!==today){tick();notice('新的一天开始了，请重新选择。');return}
+ saving=true
+ try{await fn()}catch(e){notice(e.message)}finally{saving=false}
+}
+function status(){return `<span class="offline">${escape(cacheText)}</span>`}
+const gem=r=>`<i class="gem r${r}"></i>`
+function nav(){
+ return `<nav>${btn('settings','<img src="art/180.png" alt=""><b>林克伴读</b>','brand','林克伴读与设置')}
+ <div class="segments">${btn('today',I('sun')+'今日任务',tab==='today'?'active':'')+btn('week',I('calendar-days')+'周计划',tab==='week'?'active':'')}</div>
+ <div class="right">${btn('album',gem(3)+'收藏册','gold','收藏册')+btn('new',I('plus',25),'primary add',tab==='week'&&sub==='club'?'添加兴趣班':'添加任务')}</div></nav>`
+}
+const reader=`<span class="cloud"></span><span class="cloud second"></span><img src="art/Reader.webp" alt="正在读书的林克" class="reader">`
+function welcome(){
+ const key=firstOf(today,first)
+ return `<div class="welcome"><div class="start"><div class="hero"><div><div class="eyebrow">${I('sparkles')} 海拉鲁学习手册</div><h1>林克伴读</h1><p>一起读书，收集冒险的碎片。</p></div>${reader}</div>
+ <div class="intro">${broken?`<h2>暂时无法读取本地记录</h2><p>请先导出原始数据，检查 Safari 网站存储是否可用。</p>${btn('export','导出原始数据','soft')}`:`<h2>选择一周的起点</h2><div class="segments">${btn('first:7','周六至周五',first===7?'active':'')+btn('first:2','周一至周日',first===2?'active':'')}</div><p class="muted">本周　${range(key)}　·　创建后固定使用这个周期</p>
+ ${btn('begin:paper',I('book-open')+'使用示例周计划 · 13 项任务','primary wide')+btn('begin:blank',I('plus')+'从空白计划开始','soft wide')}`}
+ ${btn('import',I('upload',18)+'导入已有备份','plain wide')}</div></div>${status()}</div>`
+}
+function render(){
+ if(installation){
+  const old=localStorage.getItem(legacyKey)
+  app.innerHTML=`<div class="welcome"><div class="start"><div class="hero"><div><div class="eyebrow">${I('gem')} 海拉鲁学习手册</div><h1>林克伴读</h1><p>一起读书，收集冒险的碎片。</p></div>${reader}</div>
+  <div class="intro install"><h2>把林克带到主屏幕</h2>
+  <ol><li>在 Safari 中点 <b>分享</b>，再点 <b>查看更多</b>。</li><li>选择 <b>添加到主屏幕</b>，开启 <b>作为网页 App 打开</b>，点 <b>添加</b>。</li><li>从主屏幕图标打开，等到显示 <b>离线可用</b> 后再创建计划或导入备份。</li></ol>
+  <p class="muted">这里是安装页。计划、打卡与收藏只保存在主屏幕 App 内，与 Safari 的网页记录分开。</p>
+  ${old?btn('export','导出原网页记录','primary wide'):''}</div></div></div>`
+  snapshot=old;return
+ }
+ app.innerHTML=p?nav()+(tab==='today'?home():week())+`<div class="bottom">${btn('settings',I('settings',18)+' 设置与备份','plain')+status()}</div>`:welcome()
+}
+function home(){
+ const d=index(),ls=list(),a=agenda(ls,d),cs=sessions(p,k,d),pending=cs.filter(c=>!c.attended.includes(k))
+ const heading=!ls.length?cs.length?'今天有 '+cs.length+' 节兴趣班':'这周，学点什么？':a.total===a.completed?'本周任务全部完成！':a.due.length?'今天还有 '+a.due.length+' 项任务':a.checked.length?'今天的任务完成啦！':'今天可以自由安排'
+ const upcoming=a.due[0],late=a.behind.length
+ const tip=a.daily.length?`「${escape(upcoming.name)}」${a.daily.length>1?'等 '+a.daily.length+' 项任务':''}从今天起每天都要做，才能完成本周目标！`:late?`「${escape(upcoming.name)}」还差 ${left(upcoming)} 次，本周只剩 ${7-d} 天，记得和家长调整计划。`:upcoming?`「${escape(upcoming.name)}」${backlog(upcoming,d)?'顺延到了今天':'是今天的建议任务'}，咱们一起做完吧！`:pending.length?`记得 ${time(pending[0].start)} 的「${escape(pending[0].title)}」哦。`:ls.length?'今天的目标都安排好啦，可以挑一项喜欢的，也可以休息一下。':'去周计划添加任务，或沿用上一周的安排吧。'
+ const group=(title,rows)=>rows.length?`<section><h2>${title}<em>${rows.length}</em><small>${I('clock',16)} ${sum(rows,l=>actual(l,d))} 分钟</small></h2><div class="grid">${rows.map(l=>card(l,d)).join('')}</div></section>`:''
+ return `<div class="hero"><div><strong>${short(today)}　星期${daytext(today)}</strong><h1>${heading}</h1>
+ <div class="stars">今日 ${a.stars}/${a.targets} <div style="--num:${Math.min(8,a.targets)||1}">${loop(Math.min(a.targets,24),i=>`<span class="${i<a.stars?'lit':''}">${I('star',19)}</span>`)}</div>${a.extra?'额外 +'+a.extra:''}</div>
+ <p>本周已完成 ${a.completed} / ${a.total} 次 ${cs.length?'　·　已上 '+(cs.length-pending.length)+' 节课':''}</p></div>${reader}</div>
+ ${btn('week','<b>'+I('sparkles')+'林克说</b><span>'+tip+'</span>'+I('chevron-right',18),'tip')}
+ ${cs.length?`<section><h2>今天的兴趣班<small>已上 ${cs.length-pending.length}/${cs.length} 节　·　共 ${sum(cs,c=>c.end-c.start)} 分钟</small></h2>${cs.map(course).join('')}</section>`:''}
+ ${!ls.length?empty():''}${group('今日目标',a.due)}${group('今天已完成',a.checked)}${group('自由安排',a.flex)}`
+}
+function card(l,d){
+ const state=priority(l,d),done=state===4,log=summary(l.logs?.[d])
+ const hint=done?'今日已打卡':state===0?'从今天起每天都要做':state===1?'剩余天数不足，请调整目标':backlog(l,d)?'顺延到今天':state===2?'建议今天做':'本周还差 '+left(l)+' 次'
+ return `<article class="task s${state}"><div class="grow">${btn('edit:'+l.id,badge(l.icon)+`<span class="details"><b>${escape(l.name)}</b><small>${kinds[l.typeCode]} · ${duration(actual(l,d))} · 本周 ${l.done.length}/${l.goal} 次</small><strong>${state===0?I('flame',16):''}${hint}</strong></span>`,'taskinfo','编辑'+l.name)}
+ ${done&&hasLog(l.logs?.[d]?.type||l.typeCode)?btn('log:'+l.id+':'+d,I('square-pen',16)+'<span>'+escape(log||'补充记录')+'</span>','log'):''}</div>${round(l.id,d,done,l.name)}</article>`
+}
+function round(id,d,done,name,isClub=false){
+ const word=done?'撤回':isClub?'上过':'完成'
+ return btn((isClub?'attend:':'mark:')+id+':'+d,word,'round'+(done?' undo':''),word+name,add(k,d)>today)
+}
+function course(c){
+ const done=c.attended.includes(k)
+ return `<article class="task course ${done?'attended':''}">${btn('course:'+c.id,badge(c.icon)+`<span class="details"><b>${escape(c.title)}</b><small>${hours(c)}　·　${c.end-c.start} 分钟${tab==='week'?'　·　'+(c.first===c.last?'单次':'每周'):''}</small></span>`+I('chevron-right',18),'taskinfo','编辑'+c.title)}${round(c.id,c.day,done,c.title,true)}</article>`
+}
+function empty(){
+ const last=p.weeks[add(k,-7)]||[]
+ return `<section class="empty"><h2>这周还没有任务</h2>${last.length?btn('last','沿用上周的 '+last.length+' 项任务','primary'):''}${btn('new',I('plus')+'自己添加任务','soft')+btn('paper','导入示例周计划','soft')}</section>`
+}
+function weeklyTask(l){
+ const count=l.done.length
+ const bar=loop(l.goal,i=>i<count?'<i class="filled"></i>':'<i></i>')
+ return btn('edit:'+l.id,badge(l.icon)+`<span class="details"><b>${escape(l.name)}</b>
+  <small>${duration(l.minutes)} · ${count}/${l.goal} 次</small>
+  <span class="week-progress" aria-hidden="true">${bar}</span></span>`,
+  'taskinfo','编辑'+l.name+'，每周目标 '+l.goal+' 次，已完成 '+count+' 次')
+}
+function week(){
+ const ls=list(),a=agenda(ls,index()),cs=sessions(p,k)
+ const head=`<div class="weekhead"><div>${btn('prev',I('chevron-left'),'white','上一周')}<div><small>${k.slice(0,4)} 年 · ${k===current?'本周':k>current?'未来计划':'历史计划'}</small><h2>${range(k)}</h2></div>${btn('next',I('chevron-right'),'white','下一周')}${k!==current?btn('now','回本周','soft'):''}</div>
+ <div class="segments">${['作业计划','兴趣班','每日回顾'].map((s,i)=>btn('sub:'+['plan','club','day'][i],s,sub===['plan','club','day'][i]?'active':'')).join('')}</div></div>`
+ const days=fn=>loop(7,d=>fn(d,add(k,d)))
+ if(sub==='club')return head+`<div class="weekline"><b>本周已上 ${cs.filter(c=>c.attended.includes(k)).length} / ${cs.length} 节</b>${btn('new',I('plus')+'安排兴趣班','primary')}</div><div class="clubgrid">${days((d,date)=>`<section><h2>周${daytext(date)} <small>${short(date)}</small></h2>${sessions(p,k,d).map(course).join('')||btn('newclub:'+d,I('plus')+'添加课程','soft wide')}</section>`)}</div>`
+ if(sub==='day'){
+  const date=add(k,day),logs=ls.filter(l=>l.done.includes(day)),courses=sessions(p,k,day)
+  return head+`<div class="datepick">${days((d,date)=>btn('day:'+d,'周'+daytext(date)+'<br>'+Number(date.slice(8)),day===d?'primary':'white'))}</div><section><h2>${short(date)} · 已记录 ${minutes(p,k,day)} 分钟</h2>${courses.map(course).join('')}${logs.map(l=>`<article class="task review">${badge(l.icon)}<div class="details"><b>${escape(l.name)}</b><small>${kinds[l.typeCode]} · ${duration(actual(l,day))}</small><p>${escape(summary(l.logs?.[day]))}</p></div>${hasLog(l.logs?.[day]?.type||l.typeCode)?btn('log:'+l.id+':'+day,I('square-pen')+'记录','soft'):''}${round(l.id,day,true,l.name)}</article>`).join('')||'<p class="muted">这一天还没有作业打卡。</p>'}</section>`
+ }
+ return head+`<div class="weekline"><b>本周已完成 ${a.completed} / ${a.total} 次</b>${btn('copy',I('copy',18)+'复制任务','primary')}</div>${ls.length?`<div class="tablewrap"><table><thead><tr><th>任务 · 每周目标</th>${days((d,date)=>`<th class="${date===today?'today':''}">周${daytext(date)}<br>${Number(date.slice(8))}</th>`)}</tr></thead><tbody>
+ ${board(ls).map(l=>`<tr class="${left(l)?'':'achieved'}"><td>${weeklyTask(l)}</td>
+ ${days((d,date)=>{const done=l.done.includes(d),s=l.suggested.includes(d)
+ return '<td class="'+(date===today?'today':'')+'">'+btn('mark:'+l.id+':'+d,done?I('check',18):'','cell '+(done?'checked':s?'suggested':''),l.name+' 周'+daytext(date)+(done?' 已完成':s?' 建议日':' 打卡'),date>today||!done&&!left(l))+'</td>'})}</tr>`).join('')}</tbody>
+ <tfoot><tr><td>作业用时（分钟）</td>${days(d=>'<td>'+sum(ls.filter(l=>l.done.includes(d)),l=>actual(l,d))+'</td>')}</tr></tfoot></table></div>
+ <div class="legend"><i class="cell suggested"></i>建议日<i class="cell checked">${I('check',14)}</i>已完成<span>点任务名编辑，点日期下方的圆圈打卡或撤回</span></div>`:empty()}`
+}
+
+function choices(name,options,value,multi=false,cls='',disabled=[]){
+ return `<div class="choices ${cls}" style="--n:${options.length}">${options.map(([id,label])=>`<label><input type="${multi?'checkbox':'radio'}" name="${name}" value="${id}" ${(multi?value.includes(id):value===id)?'checked':''} ${disabled.includes(id)?'disabled':''}><span>${label}</span></label>`).join('')}</div>`
+}
+const iconChoices=(icon,arr=symbols.map((_,i)=>i))=>choices('icon',arr.map(n=>[n,badge(n)]),icon,false,'icons')
+const dates=days=>choices('day',Array.from({length:7},(_,i)=>[i,'周'+daytext(add(k,i))]),days,true)
+const field=(name,label,value='',type='text',opts='')=>`<label class="field">${label}<input name="${name}" type="${type}" value="${escape(value)}" ${opts}></label>`
+const note=(s)=>`<p class="muted">${s}</p>`
+function edit(l){
+ const v=l||{icon:0,goal:1,minutes:0,typeCode:'homework',suggested:[],done:[]}
+ show('edit',l?'编辑任务':'添加任务',`${note(range(k))}
+ ${field('name','任务名称',l?.name,'text','maxlength="32" required placeholder="例如，故事阅读"')}
+ <h3>任务类型</h3>${choices('type',Object.entries(kinds),v.typeCode)}${iconChoices(v.icon)}
+ <h3>每周几次</h3>${choices('goal',Array.from({length:7},(_,i)=>[i+1,i+1]),v.goal,false,'',Array.from({length:v.done.length},(_,i)=>i))}
+ <h3>建议哪几天做</h3>${dates(v.suggested)}
+ ${note('可多选或留空。建议日计入当天目标，漏做自动顺延。')}
+ ${field('minutes','每次用时（分钟，0 表示不限时）',v.minutes,'number','min="0" max="300" inputmode="numeric"')}
+ ${l?btn('delete',I('trash-2',17)+'删除任务','plain red'):''}`,'','保存')
+ onSave=async f=>{
+  const name=f.get('name').trim()
+  assert(name,'请输入任务名称。')
+  assert(!list().some(x=>x.id!==l?.id&&norm(x.name)===norm(name)),'本周已经有这项任务了。')
+  const next={...v,id:v.id||uid(),name,goal:+f.get('goal'),minutes:+f.get('minutes'),suggested:f.getAll('day').map(Number),typeCode:f.get('type'),icon:+f.get('icon')}
+  if(v.carryIn)next.carryIn=Math.min(next.goal,v.carryIn)
+  await mutate(data=>{const ls=data.weeks[k]??=[];if(l)ls[ls.findIndex(t=>t.id===l.id)]=next;else ls.push(next)})
+ }
+ if(l)delAction=()=>confirmBox('删除「'+escape(l.name)+'」？','将一并删除本周的打卡和学习记录，收藏会按剩余打卡次数重新计算。','确认删除',()=>mutate(data=>data.weeks[k]=data.weeks[k].filter(t=>t.id!==l.id)))
+}
+function copier(source){
+ const keys=Object.keys(p.weeks).filter(x=>x!==k&&p.weeks[x].length).sort().reverse()
+ source=source||keys.find(x=>x<k)||keys[0]
+ if(!source){show('copy','复制任务','<p>其他周还没有任务。可以先在这一周添加任务，再到下一周复制。</p>'+btn('close','知道了','primary wide'),'small');return}
+ const ls=p.weeks[source],names=new Set(list().map(t=>norm(t.name))),available=ls.filter(t=>!names.has(norm(t.name)))
+ show('copy','复制任务',`<label class="field">从哪一周复制<select id="source">${keys.map(x=>`<option value="${x}" ${select(source,x)}>${x.slice(0,4)} 年　${range(x)}</option>`).join('')}</select></label>
+ ${note('复制到 '+range(k)+'，不带打卡和记录。复制后可点任务名修改。')}
+ ${btn('allcopy','全选可复制的 '+available.length+' 项','soft')+btn('nonecopy','清空选择','plain')}
+ ${ls.map(t=>`<label class="copyrow"><input type="checkbox" name="copy" value="${t.id}" ${available.includes(t)?'checked':'disabled'}>${badge(t.icon)} <b>${escape(t.name)}</b><small>${available.includes(t)?'每周 '+t.goal+' 次':'已有同名任务'}</small></label>`).join('')}`,'','复制到这周')
+ $('#source').onchange=e=>copier(e.target.value)
+ onSave=f=>copyList(available.filter(t=>f.getAll('copy').includes(t.id)))
+}
+async function copyList(ls){
+ let n
+ assert(ls.length,'请选择要复制的任务。')
+ await mutate(data=>{n=copyTo(data,k,ls)})
+ notice('已添加 '+n+' 项任务，点任务名就能修改。')
+}
+function logForm(l,d){
+ const done=l.done.includes(d),e=l.logs?.[d],type=e?.type||l.typeCode,reading=type==='reading'
+ show('log',reading?'阅读记录':'自学记录',`<h2>${escape(l.name)}</h2>${note(short(add(k,d))+' · 可以选填，之后也能补充。')}
+ ${reading?field('book','书名 / 篇目',e?.book,'text','maxlength="100"')+field('pages','读了多少页',e?.pages,'number','min="1" max="9999" inputmode="numeric"'):''}
+ ${field('minutes',reading?'阅读时长（分钟）':'自学时长（分钟）',initialMinutes(l,d),'number','min="1" max="1440" inputmode="numeric"')}
+ <label class="field">${reading?'读后感':'今天学了什么？'}<textarea name="note" rows="3" maxlength="500">${escape(e?.note)}</textarea></label>`,'',done?'保存记录':'完成任务')
+ const timeField=modal.querySelector('[name=minutes]')
+ timeField.addEventListener('focus',()=>timeField.select(),{once:true})
+ onSave=async f=>{
+  const entry={type,book:(f.get('book')||'').trim(),note:f.get('note').trim()}
+  for(const n of ['pages','minutes'])if(f.get(n))entry[n]=+f.get(n)
+  if(done)await mutate(data=>{const t=data.weeks[k].find(t=>t.id===l.id);(t.logs??={})[d]=entry})
+  else await check(l,d,entry)
+ }
+}
+function mark(l,d){
+ const notes=hasLog(l.logs?.[d]?.type||l.typeCode)
+ if(l.done.includes(d))confirmBox('撤回这次打卡？',escape(l.name)+' · '+short(add(k,d))+'<br>会移除这次学习记录，收回最近一次掉落，并重新计算合成。再次打卡仍会得到同一碎片。','确认撤回',()=>check(l,d),notes?'查看或修改记录':'',()=>logForm(l,d))
+ else if(notes)logForm(l,d)
+ else return check(l,d)
+}
+async function check(l,d,e){
+ let completed
+ await mutate(data=>{completed=toggle(data.weeks[k].find(t=>t.id===l.id),k,d,today,e)})
+ if(completed)prize(book.latest,book.duplicate)
+ else notice('已撤回打卡')
+}
+function courseForm(c,d){
+ const repeating=c&&c.last!==c.first
+ show('course',c?'编辑兴趣班':'安排兴趣班',`${note(range(k))}${field('title','课程名称',c?.title,'text','required maxlength="40" placeholder="例如，钢琴课"')}
+ ${iconChoices(c?.icon??9,[9,10,5,8,2,3,6,11])}
+ <h3>上课日期</h3>${dates([c?.day??d])}
+ <div class="times">${field('start','开始时间',time(c?.start??1140),'time','required')+field('end','结束时间',time(c?.end??1200),'time','required')}</div>
+ <h3>适用范围</h3>${choices('repeat',[[0,'仅本周'],[1,c?'本周及以后':'每周重复']],c?0:1,false,'',c&&!repeating?[1]:[])}
+ ${note('上课记录计入每日回顾，不消耗作业次数，也不掉落碎片。')}
+ ${c?btn('delete',I('trash-2')+'删除课程','plain red'):''}`,'','保存')
+ const value=s=>{const [h,m]=s.split(':').map(Number);return h*60+m}
+ onSave=async f=>{
+  const days=f.getAll('day')
+  assert(days.length,'请选择上课日期。')
+  const slots=days.map(x=>({day:+x,title:f.get('title'),start:value(f.get('start')),end:value(f.get('end')),icon:+f.get('icon')}))
+  await mutate(data=>schedule(data,k,c?.id,slots,f.get('repeat')==='1'))
+ }
+ if(c)delAction=()=>{
+  const future=$('[name=repeat]:checked').value==='1'
+  confirmBox('删除课程？',escape(c.title)+' · '+(future?'本周和之后的课程都将移除。':'只删除本周这一节。'),'确认删除',()=>mutate(data=>schedule(data,k,c.id,[],future)))
+ }
+}
+async function recordCourse(c){
+ const go=()=>mutate(data=>attend(data.clubs.find(t=>t.id===c.id),k,today))
+ if(c.attended.includes(k))confirmBox('撤回上课记录？',escape(c.title)+' · '+short(add(k,c.day))+' '+hours(c),'确认撤回',go)
+ else return go()
+}
+function download(raw,name){
+ assert(raw,'这里还没有备份。')
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([raw],{type:'application/json'}));a.download=name+'.json'
+ document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+}
+file.onchange=async()=>{
+ const input=file.files[0];file.value=''
+ if(!input)return
+ try{
+  assert(input.size<8e6,'文件太大，请选择计划备份。')
+  const data=validate(JSON.parse(await input.text())),b=prepare(data)
+  confirmBox('导入这份备份？',`${Object.keys(data.weeks).length} 周计划 · ${marks(data)} 次打卡 · 第 ${b.number} 册已点亮 ${b.progress} 个碎片。${p||broken?'<br>导入后会替换本机计划。可先导出原记录。':''}`,'确认导入',async()=>{
+   await start(data);notice('已恢复计划和收藏')
+  },snapshot?'先导出原记录':'',()=>download(snapshot,'原始记录-'+today),true)
+ }catch{notice('文件无法识别，请选择完整的林克伴读 JSON 备份。')}
+}
+function settings(){
+
+ show('settings','林克伴读 · 1.1.1',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
+ <h3>计划和收藏</h3>${note(''+(standalone?'本机独立存储 · 记录保存在主屏幕 App 内，与 Safari 网页分开。换机或移除 App 前请手动导出。':'当前是浏览器测试环境。清除浏览器数据会删除这里的记录，请在 iPad 主屏幕 App 里正式使用。')+'')}
+ <div class="actions">${btn('export',I('download')+'导出备份','primary')+btn('import',I('upload')+'导入备份','soft')}</div>
+
+ <h3>林克会怎样提醒我？</h3>${note('建议日算进今日目标，漏做会顺延。剩余次数和可用天数相等时，红色火焰提醒你每天都要做。')}
+ <h3>怎么补记？</h3>${note('周计划里点任务名可以编辑，点今天或过去日期下的圆圈补记。每天每项只算一次。兴趣班的用时也会计入每日回顾。')}
+ <h3>在 iPad 上离线使用</h3>${note('在 Safari 点分享，添加到主屏幕。第一次从图标打开时保持联网，等到显示“离线可用”，再导入备份。')}
+ ${btn('retry',I('refresh-cw',17)+'检查离线资源','soft')}`)
+}
+
+const colors=['#36e2ae','#62bcff','#c08bff','#ffbd32']
+const allCells=new Set([0,1,2,3,4,5,6,7,8])
+const revisedArt=new Set([0, 3, 4, 5, 6, 7, 8, 10, 11, 13, 14, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 32, 33, 37, 38, 39])
+function artwork(t){
+ if(revisedArt.has(t.art))return `background-image:url('./art/card${t.art}.webp');background-size:100% 100%;background-position:center`
+ const pos=t.art%4,z=[28,29].includes(t.art)?627/585:1.012
+ return `background-image:url('./art/Atlas${Math.floor(t.art/4)}.webp');background-size:${200*z}% auto;background-position:${pos%2?100-(z-1)*50/(2*z-1):(z-1)*50/(2*z-1)}% ${(pos>=2?100-(z-1)*50/(2*z-1):(z-1)*50/(2*z-1))}%`
+}
+function painting(t,cells,highlight=-1,choose=false){
+ return `<div class="painting ${cells.size===9?'full':''}" style="${artwork(t)}">${loop(9,i=>{
+  let locked=!cells.has(i),cls='piece '+(locked?'dim ':'')+(highlight===i?'highlight':'')
+  return choose?btn('cell:'+i,locked?i+1:I('check'),cls,(i+1)+' 号碎片',!locked):`<i class="${cls}">${locked?'✦':''}</i>`
+ })}</div>`
+}
+let albumScroll=0,bagState,backToBag=false
+function album(resume=false){
+ const prev=previous&&book.number>1,filters=['全部',...ranks]
+ const cards=ts=>`<div class="cards">${ts.map(t=>{
+  const cells=prev?allCells:book.cells(t)
+  return btn('item:'+t.id,painting(t,cells)+`<b>${t.name}</b><strong>${ranks[t.rank]} · ${cells.size===9?'已唤醒':'碎片 '+cells.size+'/9'}</strong>`,'tile r'+t.rank)
+ }).join('')}</div>`
+ const partial=items.filter(t=>(rank===-1||t.rank===rank)&&book.cells(t).size&&book.cells(t).size<9)
+ show('album','我的收藏册',`<div class="albumhero"><div>海拉鲁图鉴　·　第 ${book.number-Number(prev)} 册<h1>唤醒宝物 ${prev?40:book.completed} / 40</h1>本册碎片　${prev?360:book.progress} / 360</div>
+ <div>${book.number>1?btn('previous',prev?'本册':'上册','white'):''}<div class="gems">${loop(4,gem)}</div></div></div>
+ ${prev?'':btn('bag',I('refresh-cw')+'碎片袋 · 自选合成 <span>多余碎片 '+book.spares+' 片</span>'+I('chevron-right'),'bagline gold')}
+ <details><summary>${I('info',18)} 碎片怎么收集？ ${I('chevron-down',17)}</summary>
+ <p>完成一次任务随机掉落一个碎片，宝物和位置分别随机。每件宝物点亮 9 个碎片就会唤醒。连续未抽中达到下列次数，下一轮保底；多项同时触发时优先高稀有度。</p>
+ ${ranks.map((r,i)=>`<p class="r${i}">${gem(i)} ${r}　基础 ${odds[i]}%　·　连续未出 ${book.miss[i]} / ${limits[i]} 次</p>`).join('')}
+ <p>重复的进入碎片袋。同系列用 3 片合成同级，9 片升一级，27 片升两级，81 片升三级。全册集齐后，下次打卡开启新册，多余碎片清零，保底计数保留。</p></details>
+ <div class="filters">${filters.map((s,i)=>btn('filter:'+(i-1),s,i-1===rank?'primary':'white')).join('')}</div>
+ ${partial.length&&!prev?'<h2>正在收集</h2>'+cards(partial):''}
+ ${loop(4,r=>rank>=0&&r!==rank?'':`<h2 class="r${r}">${gem(r)}${ranks[r]} · 基础 ${odds[r]}% <small>集齐 9 片唤醒宝物</small></h2>${cards(items.filter(t=>t.rank===r))}`)}`,'album')
+ if(resume)modal.scrollTop=albumScroll
+}
+async function theater(t){
+ albumScroll=modal.scrollTop
+ show('theater','',`<div class="scene" style="--hue:${t.color}">
+ <div class="scenecontrols">${btn('back',I('chevron-left')+'收起')+btn('pause',I('pause'),'','暂停')+btn('replay',I('rotate-ccw')+'重播')}</div>
+ <div class="scenetitle"><strong>${families[t.family]}系列 · ${ranks[t.rank]}</strong><h1>${t.name}</h1></div>
+ <div class="film">${painting(t,allCells)}<video muted playsinline loop preload="auto" aria-label="${t.name}专属动作"></video></div>
+ <div class="story"><h2>${t.title}</h2><p>${t.story}</p><div><b>${t.a}</b><b>${t.b}</b><b>碎片 ${previous?9:book.cells(t).size}/9</b></div></div></div>`,'theater')
+ const v=$('video'),toggle=$('[data-do=pause]'),ac=new AbortController()
+ let url
+ const refresh=()=>{toggle.innerHTML=I(v.paused?'play':'pause');toggle.setAttribute('aria-label',v.paused?'继续':'暂停')}
+ v.onplay=v.onpause=refresh;refresh()
+ v.onloadeddata=()=>v.classList.add('ready')
+ v.onerror=()=>{if(v.isConnected)notice('动作加载失败，请联网后重试。')}
+ dispose=()=>{ac.abort();v.onerror=null;v.pause();if(url)URL.revokeObjectURL(url)}
+ try{
+  const response=await fetch('./motion/'+t.art+'.mp4',{signal:ac.signal})
+  if(!response.ok)throw Error()
+  const blob=await response.blob()
+  if(!v.isConnected)return
+  v.src=url=URL.createObjectURL(new Blob([blob],{type:'video/mp4'}))
+  v.muted=true;v.load()
+  if(!reduce.matches)v.play().catch(refresh)
+ }catch(e){if(v.isConnected)notice('暂时无法读取动作，请检查离线资源。')}
+}
+function bag(family=0,source=0,id,cell){
+ const pool=items.filter(t=>t.family===family&&t.rank>=source)
+ const t=pool.find(t=>t.id===id)||pool.find(t=>book.cells(t).size<9)||pool[0]
+ const have=book.stock[family][source],cost=costs[t.rank-source],valid=book.offer(t,cell,source)
+ bagState={family,source,t,cell}
+ show('bag','碎片袋 · 自选合成',`${btn('back',I('chevron-left')+'返回收藏册','plain')}
+ <div class="filters">${families.map((s,i)=>btn('family:'+i,s+' '+sum(book.stock[i],x=>x),family===i?'primary':'white')).join('')}</div>
+ <h3>选择材料</h3><div class="filters">${ranks.map((s,i)=>btn('material:'+i,gem(i)+s+' '+book.stock[family][i],source===i?'active':'white')).join('')}</div>
+ ${note('只能合成同系列的碎片。同级用 3 片，每升一级所需数量乘 3。')}
+ <label class="field">选择宝物<select id="destination">${pool.map(x=>`<option value="${x.id}" ${select(t.id,x.id)}>${x.name} · ${ranks[x.rank]} · ${book.cells(x).size===9?'已集齐':'需要 '+costs[x.rank-source]+' 片'}</option>`).join('')}</select></label>
+ ${painting(t,book.cells(t),cell,true)}
+ <p>选择要点亮的碎片 · 持有 ${have} / 需要 ${cost} 片</p>
+ ${btn('trade',book.cells(t).size===9?'已集齐':have<cost?'还差 '+(cost-have)+' 片':cell==null?'请选择碎片':'合成 '+(cell+1)+' 号碎片','primary wide','',!valid)}`,'bag')
+ $('#destination').onchange=e=>bag(family,source,+e.target.value)
+}
+function trade(){
+ const {t,source,cell,family}=bagState
+ confirmBox('确认合成？',`消耗 ${costs[t.rank-source]} 片${families[family]}系列的${ranks[source]}碎片，点亮「${t.name}」的 ${cell+1} 号碎片。`,'确认合成',async()=>{
+  await mutate(data=>exchange(data,t,cell,source));prize({item:t,cell},false,true)
+ },'返回碎片袋',()=>bag(family,source,t.id,cell),true)
+}
+function playSound(){
+ if(!sound||!chime.src)return
+ chime.currentTime=0;chime.play().catch(()=>{})
+}
+let collecting=false
+function prize({item:t,cell,pity},duplicate,trade=false){
+ const cells=book.cells(t),hue=colors[t.rank],balance=book.stock[t.family][t.rank]
+ const label=duplicate?'重复碎片已装入碎片袋 · 共 '+balance+' 片':book.progress===360?'整本收藏册都点亮了！':cells.size===9?'唤醒宝物！':'点亮 '+(cell+1)+' 号碎片 · '+cells.size+'/9'
+ const x=cell%3-1,y=Math.floor(cell/3)-1
+ collecting=false;backToBag=trade
+ playSound()
+ show('prize','',`<div class="prize" style="--hue:${hue};--x:${x*100}%;--y:${y*100}%">
+ <div class="spark"></div><div class="prizetitle">${trade?'合成成功':pity?'保底奖励':'任务完成'} · ${ranks[t.rank]}碎片<h1>${t.name}</h1></div>
+ <div class="stage">${painting(t,cells,duplicate?-1:cell)}<span class="flying ${duplicate?'toBag':''}"><i style="${artwork(t)};left:${-(x+1)*100}%;top:${-(y+1)*100}%"></i></span></div>
+ <h2>${duplicate?I('shopping-bag'):I('sparkles')}${label}</h2>
+ ${btn('collect','收下','receive','收下',true)}</div>`,'reward')
+ const delay=reduce.matches?80:1850
+ const enable=setTimeout(()=>{$('[data-do=collect]').disabled=false;$('.prize').classList.add('ready')},delay)
+ const auto=setTimeout(collect,delay+10000)
+ dispose=()=>{clearTimeout(enable);clearTimeout(auto)}
+}
+async function collect(){
+ if(activeDialog!=='prize'||collecting||$('.receive').disabled)return
+ collecting=true
+ const pic=$('.stage'),dest=$('nav .gem'),box=pic.getBoundingClientRect(),end=dest.getBoundingClientRect()
+ const x=end.left+end.width/2-box.left-box.width/2,y=end.top+end.height/2-box.top-box.height/2
+ if(!reduce.matches){
+  modal.classList.add('leaving')
+  await pic.animate([{transform:'scale(1)'},{transform:`translate(${x*.38}px,${y*.66}px) scale(.59) rotate(-9deg)`,offset:.48},{transform:`translate(${x}px,${y}px) scale(.045) rotate(9deg)`}],{duration:710,easing:'cubic-bezier(.42,0,.28,1)',fill:'forwards'}).finished.catch(()=>{})
+ }
+ if(activeDialog!=='prize')return
+ close()
+ if(backToBag){album(true);return}
+ if(!reduce.matches)dest.animate([{transform:'scale(1)'},{transform:'scale(1.8)',filter:'drop-shadow(0 0 9px gold)'},{transform:'scale(1)'}],{duration:520})
+}
+async function action(cmd){
+ const [a,v,z]=cmd.split(':'),d=+z,b=bagState
+ if(localDay()!==today){tick();notice('新的一天开始了，请重新选择。');return}
+ switch(a){
+ case 'first':first=+v;return render()
+ case 'begin':{const data=blank(first);if(v==='paper')data.weeks[firstOf(today,first)]=template(first);return start(data)}
+ case 'settings':return settings()
+ case 'export':return download(snapshot,'林克伴读-'+today)
+ case 'import':return file.click()
+
+ case 'retry':return offline(true)
+ case 'sound':await saveFamily(snapshot,snapshot,!sound);sound=!sound;playSound();return settings()
+ case 'close':return close()
+ case 'yes':return decision?.()
+ case 'secondary':return secondary?.()
+ case 'today':case 'week':tab=a;sub='plan';syncKey();break
+ case 'sub':sub=v;break
+ case 'day':day=+v;return render()
+ case 'prev':case 'next':k=add(k,a==='prev'?-7:7);day=k===current?index():0;break
+ case 'now':syncKey();break
+ case 'copy':return copier()
+ case 'last':return copyList(p.weeks[add(k,-7)])
+ case 'paper':return copyList(template(p.first))
+ case 'allcopy':case 'nonecopy':return modal.querySelectorAll('[name=copy]:enabled').forEach(el=>el.checked=a==='allcopy')
+ case 'new':return tab==='week'&&sub==='club'?courseForm(null,day):edit()
+ case 'edit':return edit(lesson(v))
+ case 'delete':return delAction?.()
+ case 'newclub':return courseForm(null,+v)
+ case 'course':return courseForm(club(v))
+ case 'attend':return recordCourse(club(v))
+ case 'mark':return mark(lesson(v),d)
+ case 'log':return logForm(lesson(v),d)
+ case 'album':rank=-1;previous=false;return album()
+ case 'filter':rank=+v;return album()
+ case 'previous':previous=!previous;return album()
+ case 'item':return theater(byId.get(+v))
+ case 'back':return album(true)
+ case 'pause':case 'replay':{const video=$('video');if(a==='replay')video.currentTime=0
+  if(a==='pause'&&!video.paused)video.pause();else video.play().catch(()=>notice('请稍后重试。'));return}
+ case 'bag':{albumScroll=modal.scrollTop
+  const f=book.stock.findIndex(row=>row.some(x=>x>=3)),fam=Math.max(0,f)
+  return bag(fam,Math.max(0,book.stock[fam].findIndex(x=>x>=3)))}
+ case 'family':return bag(+v)
+ case 'material':return bag(b.family,+v)
+ case 'cell':return bag(b.family,b.source,b.t.id,+v)
+ case 'trade':return trade()
+ case 'collect':return collect()
+ }
+ render();scrollTo(0,0)
+}
+document.addEventListener('click',e=>{
+ const el=e.target.closest('[data-do]')
+ if(el&&!el.disabled)guard(()=>action(el.dataset.do))
+})
+function cacheStatus(s){
+ cacheText=s;document.querySelectorAll('.offline').forEach(el=>el.textContent=s)
+}
+async function offline(force=false){
+ if(installation)return
+ try{
+  if(!navigator.serviceWorker)throw Error()
+  cacheStatus('正在准备离线资源')
+  const reg=await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'})
+  if(force)await reg.update()
+  const active=await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(reject,120000))])
+  const ch=new MessageChannel()
+  ch.port1.onmessage=e=>cacheStatus(e.data?'离线可用':'离线资源不完整，请联网重试')
+  active.active.postMessage('verify',[ch.port2])
+ }catch{cacheStatus('离线准备失败，请联网重试')}
+}
+navigator.serviceWorker?.addEventListener('controllerchange',()=>offline())
+window.addEventListener('online',()=>offline())
+refresh();if(!installation)offline()
