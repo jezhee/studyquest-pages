@@ -331,19 +331,13 @@ function course(c){
  if(tab==='today')return `<article class="task course today-course">${badge(c)}<b>${escape(c.title)}</b><span>${hours(c)}</span><small>${c.end-c.start} 分钟</small></article>`
  const base=club(c.id),paused=pausedAt(c,k)
  const moved=base.day!==c.day||base.start!==c.start||base.end!==c.end
- const label=paused?'本周停课':moved?'本周调课':repeating(c)?'每周':'单次'
+ const label=paused?'已停课':moved?'已调课':repeating(c)?'每周':'单次'
  const info=badge(c)+`<span class="details"><b>${escape(c.title)} <span class="course-state ${moved&&!paused?'moved':''}">${label}</span></b><small>${hours(c)} · ${c.end-c.start} 分钟</small></span>`
  const edit=paused?`<div class="taskinfo">${info}</div>`:btn('course:'+c.id,info+I('chevron-right',18),'taskinfo','编辑'+c.title)
- const attendance=paused?btn('resumeClub:'+c.id,'恢复上课','soft','恢复'+c.title):round(c.id,c.day,done,c.title,true)
- const row=`<article class="task course ${done?'attended':''} ${paused?'paused':''}">${edit}${attendance}</article>`
- if(sub!=='club')return row
- if(paused)return `<div class="club-card suspended">${row}<div class="club-tools">${btn('moveClub:'+c.id,'调课并恢复','plain','调课并恢复 '+c.title)}</div></div>`
- const original=moved?'原周'+daytext(add(k,base.day))+' '+time(base.start):''
- return `<div class="club-card">${row}<div class="club-tools">
- ${original?`<small>${original}</small>`:''}
- ${moved?btn('resetClub:'+c.id,'恢复原时间','plain','恢复'+c.title+'原时间'):''}
- ${btn('moveClub:'+c.id,'本周调课','plain','本周调课 '+c.title)}
- ${btn('pauseClub:'+c.id,'本周停课','plain','本周停课 '+c.title)}</div></div>`
+ if(sub!=='club')return `<article class="task course ${done?'attended':''}">${edit}${round(c.id,c.day,done,c.title,true)}</article>`
+ const move=btn('moveClub:'+c.id,'调课','soft',(paused?'调课并恢复 ':'调课 ')+c.title)
+ const toggle=paused?btn('resumeClub:'+c.id,'恢复','soft','恢复上课 '+c.title):btn('pauseClub:'+c.id,'停课','soft','停课 '+c.title)
+ return `<article class="task course club-card ${done?'attended':''} ${paused?'paused':''}">${edit}<div class="club-tools">${move}${toggle}</div></article>`
 }
 function clubBoard(head,days){
  const rows=sessions(p,k,null,true),active=rows.filter(c=>!pausedAt(c,k)),paused=rows.length-active.length
@@ -503,7 +497,7 @@ const sessionText=c=>'周'+daytext(add(k,c.day))+' '+hours(c)
 function singleChange(base,action,slot){
  const c=sessionAt(base,k),paused=action==='pause',resume=action==='resume'
  const revoke=c.attended.includes(k)&&(paused||slot&&add(k,slot.day)>today)
- const title=paused?'本周停课':resume?'恢复上课':action==='reschedule'?'调课并恢复':'本周调课'
+ const title=paused?'停课':resume?'恢复上课':action==='reschedule'?'调课并恢复':'调课'
  const save=async()=>{
   await mutate(data=>{
    const next=changeSession(data,k,c.id,action,slot,{today,revoke})
@@ -518,7 +512,8 @@ function singleChange(base,action,slot){
 }
 function moveCourse(base){
  const c=sessionAt(base,k),resuming=pausedAt(base,k)
- show('move',resuming?'调课并恢复':'本周调课',`<h2>${escape(c.title)}</h2>${note('原安排 · '+short(add(k,c.day))+' '+sessionText(c))}
+ const original=sessionText(base)===sessionText(c)?'':'，原定'+sessionText(base)
+ show('move',resuming?'调课并恢复':'调课',`<h2>${escape(c.title)}</h2>${note('当前安排 · '+short(add(k,c.day))+' '+sessionText(c)+original)}
  <h3>调至</h3>${choices('day',Array.from({length:7},(_,d)=>[d,'周'+daytext(add(k,d))]),c.day)}
  <div class="move-date"></div>${courseTimes(c)}
  ${note('只调整这一节课，其他周仍按原计划上课。')}`,'',resuming?'确认调课并恢复':'保存调课')
@@ -533,21 +528,21 @@ function moveCourse(base){
  }
 }
 function courseForm(base,d){
- const c=base?sessionAt(base,k):null,dayIndex=c?.day??d
+ const c=base?sessionAt(base,k):null,dayIndex=base?.day??d
  const originalFrom=base?.from||base?.first
  const originalUntil=base?.until||(base?.last&&repeating(base)?add(base.last,6):'')
  const ranges=c?[[0,'仅本周'],[1,'本周及以后'],[2,'整个周期']]:[[1,'每周重复'],[0,'仅本周']]
  const multi=c&&repeating(c)
  const startDate=c?(originalFrom>k?originalFrom:k):add(k,dayIndex)
- show('course',c?'编辑兴趣班':'安排兴趣班',`${field('title','课程名称',c?.title,'text','required maxlength="40" placeholder="例如，钢琴课"')}
- ${subjectChoices(c)}
- <h3>适用范围</h3>${choices('repeat',c&&!multi?ranges.slice(0,2):ranges,c?0:1)}
+ show('course',c?'编辑兴趣班':'安排兴趣班',`${field('title','课程名称',base?.title,'text','required maxlength="40" placeholder="例如，钢琴课"')}
+ ${subjectChoices(base)}
+ <h3>适用范围</h3>${choices('repeat',c&&!multi?ranges.slice(0,2):ranges,1)}
  <div class="times course-dates">${field('from','起始日期',startDate,'date','required')+field('until','结束日期（可选）',originalUntil,'date')}</div>
  <h3>上课日</h3>${dates([dayIndex])}
  <p class="course-preview" aria-live="polite"></p>
- ${courseTimes(c)}
+ ${courseTimes(base)}
  ${c?`<p class="course-note"></p>${btn('delete',I('trash-2')+'删除课程','plain red')}`:note('结束日期留空会一直按周重复。每个上课日可单独停课或调课。')}`,'course-editor','保存')
- suggestOnInput(c)
+ suggestOnInput(base)
  const form=modal.querySelector('form'),from=form.elements.from,until=form.elements.until
  const dayInputs=[...form.querySelectorAll('[name=day]')]
  const selectedDays=()=>dayInputs.filter(input=>input.checked).map(input=>+input.value)
@@ -563,7 +558,13 @@ function courseForm(base,d){
    const dates=spans.map((s,i)=>add(s.first,days[i])).sort()
    out.textContent=!dates.length?'请选择上课日':one?'本周 · '+dates.map(short).join('、'):'首次上课 · '+dates.map(short).join('、')+(until.value?' · 末次上课 '+short(spans.map((s,i)=>add(s.last,days[i])).sort().pop()):' · 长期重复')
   }catch(e){out.textContent=e.message}
-  if(c)$('.course-note').textContent=one?(c.attended.includes(k)?'已上过这节课。更正后保留出勤，并按新时间计算用时。':'只修改这一周的安排。'):'按新周期排课，已上过的课保留原日期和用时。'
+  if(c){
+   const note=$('.course-note')
+   if(one)note.textContent=c.attended.includes(k)?'已上过这节课。更正后保留出勤，并按新时间计算用时。':'只修改这一周的安排。'
+   else if(!multi)note.textContent='保存后将按周重复。只改这一节可选「仅本周」。'
+   else if(sessionText(base)!==sessionText(c))note.textContent='这里显示常规排期。已调课的时间保留，修改这一节请选「仅本周」。'
+   else note.textContent='按新周期排课，已上过的课保留原日期和用时。'
+  }
  }
  let manualDays=false
  const changed=new Set()
@@ -675,7 +676,7 @@ function historyView(filter,page){
 }
 function settings(){
 
- show('settings','林克伴读 · 1.3.4',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
+ show('settings','林克伴读 · 1.3.5',`<div class="settinghead"><img src="art/180.png" alt=""><div><b>周${daytext(current)}至周${daytext(add(current,6))}</b><br>${status()}</div>${btn('sound',I(sound?'volume-2':'volume-x')+(sound?'音效开':'音效关'),'soft')}</div>
  <h3>计划和收藏</h3>${note(''+(standalone?'本机独立存储 · 记录保存在主屏幕 App 内，与 Safari 网页分开。换机或移除 App 前请手动导出。':'当前是浏览器测试环境。清除浏览器数据会删除这里的记录，请在 iPad 主屏幕 App 里正式使用。')+'')}
  <div class="actions">${btn('export',I('download')+'导出备份','primary')+btn('import',I('upload')+'导入备份','soft')}</div>
 
@@ -852,10 +853,6 @@ async function action(cmd){
  case 'moveClub':return moveCourse(club(v))
  case 'pauseClub':return singleChange(club(v),'pause')
  case 'resumeClub':return singleChange(club(v),'resume')
- case 'resetClub':{
-  const base=club(v)
-  return singleChange(base,'change',{...sessionAt(base,k),day:base.day,start:base.start,end:base.end})
- }
  case 'mark':return mark(lesson(v),d)
  case 'log':return logForm(lesson(v),d)
  case 'album':rank=-1;previous=false;return album()

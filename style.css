@@ -529,17 +529,30 @@ tbody.reordering{background:#e5f2eb}
 }
 
 /* Recurring lessons and one-week adjustments */
-.club-card{background:#fff;margin:10px 0;border-radius:20px;box-shadow:0 4px 14px #1d503a09}
-.club-card .course{box-shadow:none;margin:0;border-radius:20px 20px 0 0}
-.club-tools{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:0 6px;margin:0 14px;border-top:1px solid #e6efeb}
-.club-tools small{margin-right:auto;color:var(--muted);font-variant-numeric:tabular-nums;font-size:14px}
-.club-tools .plain{font-size:15px;padding:5px 8px;min-height:44px;color:var(--green)}
-.club-tools [data-do^="pauseClub"]{color:#855338}
-.club-card.suspended{background:#f6f8f6;box-shadow:none;border:1px dashed #c4d5cb}
-.course.paused{background:transparent}
+.club-card{padding:14px 16px;gap:12px}
+.club-tools{display:flex;align-items:center;gap:8px;flex:none}
+.club-tools button{font-size:15px;min-height:44px;min-width:52px;padding:6px 12px;border-radius:14px}
+.attended .club-tools [data-do^="moveClub"]{background:#fff}
+.club-tools [data-do^="pauseClub"]{color:#98512a;background:#fff1e6}
+.club-card.paused{background:#f6f8f6;box-shadow:none;border:1px dashed #c4d5cb}
 .paused .taskinfo{display:flex;align-items:center;color:var(--muted)}
 .paused .badge{filter:grayscale(.7)}
-.paused .soft{white-space:nowrap;font-size:15px;padding:8px 12px}
+.paused [data-do^="moveClub"]{background:#e7eeea;color:#44685d}
+.club-card .details small{font-variant-numeric:tabular-nums;text-wrap:balance}
+@media (min-width:731px) and (max-width:960px),(max-width:455px){
+ .club-card{padding:12px;gap:8px}
+ .club-card .taskinfo{gap:8px}
+ .club-card .taskinfo>svg{display:none}
+ .club-card .badge{width:38px;height:38px;border-radius:12px}
+ .club-card .details small{font-size:14px}
+ .club-tools{gap:6px}
+ .club-tools button{padding:6px 9px;min-width:48px}
+}
+@media(max-width:365px){
+ .club-card{padding-inline:9px}
+ .club-card .badge{display:none}
+ .club-tools button{padding-inline:7px;min-width:44px}
+}
 .course-editor{width:min(94vw,620px)}
 .course-editor h3{margin:16px 0 8px}
 .course-dates[hidden]{display:none}
